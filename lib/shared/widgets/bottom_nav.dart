@@ -49,42 +49,86 @@ class BottomNavBar extends StatelessWidget {
                 final (tab, icon, label) = item;
                 final selected = tab == active;
                 return Expanded(
-                  child: InkWell(
+                  child: _NavItem(
+                    icon: icon,
+                    label: label,
+                    selected: selected,
                     onTap: () => onChanged(tab),
-                    borderRadius: BorderRadius.circular(14),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        color: selected
-                            ? p.brand500.withValues(alpha: 0.12)
-                            : Colors.transparent,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            icon,
-                            size: 22,
-                            color: selected ? p.brand600 : p.textMuted,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                              color: selected ? p.brand600 : p.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 );
               }).toList(),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatefulWidget {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_NavItem> createState() => _NavItemState();
+}
+
+class _NavItemState extends State<_NavItem> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final scale = _pressed ? 1.18 : (widget.selected ? 1.1 : 1.0);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: widget.selected
+              ? p.brand500.withValues(alpha: 0.12)
+              : Colors.transparent,
+        ),
+        child: AnimatedScale(
+          scale: scale,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutBack,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                widget.icon,
+                size: widget.selected ? 24 : 22,
+                color: widget.selected ? p.brand600 : p.textMuted,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight:
+                      widget.selected ? FontWeight.w600 : FontWeight.w500,
+                  color: widget.selected ? p.brand600 : p.textMuted,
+                ),
+              ),
+            ],
           ),
         ),
       ),

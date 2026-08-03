@@ -18,6 +18,7 @@ class _LoginPageState extends State<LoginPage> {
   late final TextEditingController _email;
   late final TextEditingController _password;
   bool _loading = false;
+  bool _obscurePassword = true;
 
   @override
   void initState() {
@@ -73,133 +74,163 @@ class _LoginPageState extends State<LoginPage> {
     final p = context.palette;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: AmbientBackground(
         child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 28),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Column(
               children: [
-                const SizedBox(height: 40),
-                const AppLogoMark(size: 76),
-                const SizedBox(height: 16),
-                Text(
-                  'E-Libra',
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -1,
-                    color: p.brand700,
-                  ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: const ThemeModeDropdown(),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your school library, anywhere.',
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: p.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 32),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: GlassPanel(
-                    strong: true,
-                    padding: const EdgeInsets.fromLTRB(22, 26, 22, 28),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Welcome back',
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                            letterSpacing: -0.4,
-                          ),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const AppLogoMark(size: 56),
+                      const SizedBox(height: 10),
+                      Text(
+                        'E-Libra',
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -1,
+                          color: p.brand700,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Sign in to access your school library.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: p.textSecondary,
-                          ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Your school library, anywhere.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: p.textSecondary,
                         ),
-                        const SizedBox(height: 16),
-                        const ThemeQuickPicker(),
-                        const SizedBox(height: 14),
-                        AppTextField(
-                          label: 'Email',
-                          controller: _email,
-                          keyboardType: TextInputType.emailAddress,
-                        ),
-                        const SizedBox(height: 14),
-                        AppTextField(
-                          label: 'Password',
-                          controller: _password,
-                          obscureText: true,
-                        ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: _loading
-                                ? null
-                                : () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Reset link sent to your email',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                            style: TextButton.styleFrom(
-                              foregroundColor: p.brand600,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
+                      ),
+                      const SizedBox(height: 18),
+                      GlassPanel(
+                        strong: true,
+                        padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Welcome',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                                letterSpacing: -0.4,
+                              ),
                             ),
-                            child: const Text(
-                              'Forgot password?',
+                            const SizedBox(height: 4),
+                            Text(
+                              'Sign in to access your school library.',
                               style: TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w500,
+                                color: p.textSecondary,
                               ),
                             ),
-                          ),
-                        ),
-                        AppButton(
-                          label: _loading ? 'Signing in…' : 'Sign in',
-                          onPressed: _loading ? null : _signIn,
-                        ),
-                        const SizedBox(height: 14),
-                        const OrDivider(),
-                        const SizedBox(height: 14),
-                        AppButton(
-                          label: 'Continue with school ID',
-                          onPressed: _loading ? null : _goHome,
-                          variant: AppButtonVariant.outline,
-                        ),
-                        const SizedBox(height: 16),
-                        Text.rich(
-                          TextSpan(
-                            text: 'New here? ',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: p.textSecondary,
+                            const SizedBox(height: 14),
+                            AppTextField(
+                              label: 'Email',
+                              controller: _email,
+                              keyboardType: TextInputType.emailAddress,
+                              prefixIcon: Icons.mail_outline_rounded,
                             ),
-                            children: [
-                              TextSpan(
-                                text: 'Create account',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: p.brand600,
+                            const SizedBox(height: 10),
+                            AppTextField(
+                              label: 'Password',
+                              controller: _password,
+                              obscureText: _obscurePassword,
+                              prefixIcon: Icons.lock_outline_rounded,
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 20,
+                                  color: p.textMuted,
                                 ),
                               ),
-                            ],
-                          ),
-                          textAlign: TextAlign.center,
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: _loading
+                                    ? null
+                                    : () {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Reset link sent to your email',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                style: TextButton.styleFrom(
+                                  foregroundColor: p.brand600,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text(
+                                  'Forgot password?',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            AppButton(
+                              label: _loading ? 'Signing in…' : 'Sign in',
+                              onPressed: _loading ? null : _signIn,
+                            ),
+                            const SizedBox(height: 10),
+                            const OrDivider(),
+                            const SizedBox(height: 10),
+                            AppButton(
+                              label: 'Continue with school ID',
+                              onPressed: _loading ? null : _goHome,
+                              variant: AppButtonVariant.outline,
+                            ),
+                            const SizedBox(height: 12),
+                            Text.rich(
+                              TextSpan(
+                                text: 'New here? ',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textSecondary,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: 'Create account',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: p.brand600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],

@@ -78,6 +78,8 @@ class AppTextField extends StatelessWidget {
     this.obscureText = false,
     this.keyboardType,
     this.hintText,
+    this.prefixIcon,
+    this.suffixIcon,
   });
 
   final String label;
@@ -85,6 +87,8 @@ class AppTextField extends StatelessWidget {
   final bool obscureText;
   final TextInputType? keyboardType;
   final String? hintText;
+  final IconData? prefixIcon;
+  final Widget? suffixIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +104,7 @@ class AppTextField extends StatelessWidget {
             color: p.textPrimary,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         TextField(
           controller: controller,
           obscureText: obscureText,
@@ -110,7 +114,11 @@ class AppTextField extends StatelessWidget {
             hintText: hintText,
             filled: true,
             fillColor: p.inputBg,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            prefixIcon: prefixIcon == null
+                ? null
+                : Icon(prefixIcon, size: 20, color: p.textMuted),
+            suffixIcon: suffixIcon,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
               borderSide: BorderSide(color: p.borderSoft),

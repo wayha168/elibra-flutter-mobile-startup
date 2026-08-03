@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/mock/mock_data.dart';
+import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 import 'package:elibra_app/shared/widgets/home_widgets.dart';
 
@@ -15,7 +18,6 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   String _category = 'All';
-  int _schoolIndex = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +64,8 @@ class _HomePageState extends State<HomePage> {
                     onTap: () async {
                       await AuthApi.instance.logout();
                       if (!context.mounted) return;
-                      Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+                      Navigator.of(context)
+                          .pushReplacementNamed(AppRoutes.login);
                     },
                     child: Container(
                       width: 42,
@@ -94,55 +97,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           SoftToBox(
-            child: Column(
-              children: [
-                SectionHeader(
-                  title: 'Schools near you',
-                  actionLabel: 'Swipe →',
-                  onAction: () {},
-                ),
-                SizedBox(
-                  height: 156,
-                  child: PageView.builder(
-                    controller: PageController(viewportFraction: 0.82),
-                    padEnds: false,
-                    itemCount: MockData.schools.length,
-                    onPageChanged: (i) => setState(() => _schoolIndex = i),
-                    itemBuilder: (context, index) {
-                      return Padding(
-                        padding: EdgeInsets.only(
-                          left: index == 0 ? 20 : 6,
-                          right: 6,
-                        ),
-                        child: SchoolBanner(
-                          school: MockData.schools[index],
-                          variant: index,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(MockData.schools.length, (i) {
-                    final on = i == _schoolIndex;
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      width: on ? 18 : 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(3),
-                        color: on
-                            ? p.brand600
-                            : p.brand200.withValues(alpha: 0.8),
-                      ),
-                    );
-                  }),
-                ),
-              ],
-            ),
+            child: SchoolsNearYouCarousel(schools: MockData.schools),
           ),
           SoftToBox(
             child: Column(
@@ -185,6 +140,172 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Schools carousel with swipe scale + auto-advance.
+class SchoolsNearYouCarousel extends StatefulWidget {
+  const SchoolsNearYouCarousel({super.key, required this.schools});
+
+  final List<School> schools;
+
+  @override
+  State<SchoolsNearYouCarousel> createState() => _SchoolsNearYouCarouselState();
+}
+
+class _SchoolsNearYouCarouselState extends State<SchoolsNearYouCarousel> {
+  late final PageController _pageController;
+  Timer? _autoTimer;
+  int _index = 0;
+  bool _userInteracting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(viewportFraction: 0.82);
+    _startAutoPlay();
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _startAutoPlay() {
+    _autoTimer?.cancel();
+    _autoTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _userInteracting || widget.schools.length < 2) return;
+      final next = (_index + 1) % widget.schools.length;
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeInOutCubic,
+      );
+    });
+  }
+
+  void _onInteractionStart() {
+    _userInteracting = true;
+    _autoTimer?.cancel();
+  }
+
+  void _onInteractionEnd() {
+    _userInteracting = false;
+    _startAutoPlay();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final schools = widget.schools;
+
+    return Column(
+      children: [
+        SectionHeader(
+          title: 'Schools near you',
+          actionLabel: 'Swipe →',
+          onAction: () {
+            if (schools.length < 2) return;
+            final next = (_index + 1) % schools.length;
+            _pageController.animateToPage(
+              next,
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+            );
+          },
+        ),
+        SizedBox(
+          height: 168,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification is ScrollStartNotification &&
+                  notification.dragDetails != null) {
+                _onInteractionStart();
+              } else if (notification is ScrollEndNotification) {
+                _onInteractionEnd();
+              }
+              return false;
+            },
+            child: PageView.builder(
+              controller: _pageController,
+              padEnds: false,
+              itemCount: schools.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (context, index) {
+                return AnimatedBuilder(
+                  animation: _pageController,
+                  builder: (context, child) {
+                    var scale = 1.0;
+                    var opacity = 1.0;
+                    if (_pageController.hasClients &&
+                        _pageController.position.haveDimensions) {
+                      final page = _pageController.page ??
+                          _pageController.initialPage.toDouble();
+                      final distance = (page - index).abs().clamp(0.0, 1.0);
+                      scale = 1.0 - (distance * 0.08);
+                      opacity = 1.0 - (distance * 0.25);
+                    } else if (index != _index) {
+                      scale = 0.94;
+                      opacity = 0.85;
+                    }
+
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        left: index == 0 ? 20 : 6,
+                        right: 6,
+                        top: 4,
+                        bottom: 4,
+                      ),
+                      child: Transform.scale(
+                        scale: scale,
+                        alignment: Alignment.center,
+                        child: Opacity(
+                          opacity: opacity,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: SchoolBanner(
+                    school: schools[index],
+                    variant: index,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(schools.length, (i) {
+            final on = i == _index;
+            return GestureDetector(
+              onTap: () {
+                _pageController.animateToPage(
+                  i,
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                );
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: on ? 18 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(3),
+                  color: on ? p.brand600 : p.brand200.withValues(alpha: 0.8),
+                ),
+              ),
+            );
+          }),
+        ),
+      ],
     );
   }
 }
