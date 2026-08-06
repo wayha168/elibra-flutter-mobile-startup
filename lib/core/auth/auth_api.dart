@@ -87,7 +87,8 @@ class AuthUser {
     String? roleName;
     final role = json['role'];
     if (role is Map) {
-      roleName = (role['name'] ??
+      roleName = (role['role'] ??
+              role['name'] ??
               role['slug'] ??
               role['code'] ??
               role['title'])
@@ -207,29 +208,107 @@ class AuthApi extends ChangeNotifier {
       },
     );
 
-    final root = _asMap(response.data);
+    return _persistAuthResponse(
+      response.data,
+      statusCode: response.statusCode,
+      missingTokenMessage: 'Login succeeded but no token was returned.',
+      missingUserMessage: 'Login succeeded but user data was missing.',
+    );
+  }
+
+  /// `POST /v1/register` — reader signup; same session shape as login.
+  Future<AuthResult> register({
+    required String name,
+    required String email,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final response = await _api.post(
+      ApiConstants.register,
+      data: {
+        'name': name,
+        'email': email,
+        'password': password,
+        'password_confirmation': passwordConfirmation,
+      },
+    );
+
+    return _persistAuthResponse(
+      response.data,
+      statusCode: response.statusCode,
+      missingTokenMessage: 'Account created but no token was returned.',
+      missingUserMessage: 'Account created but user data was missing.',
+    );
+  }
+
+  /// Optional `POST /v1/create-account` — `role`: `user` | `author` only.
+  Future<AuthResult> createAccount({
+    required String name,
+    required String email,
+    required String password,
+    required String passwordConfirmation,
+    String role = 'user',
+    String? bio,
+  }) async {
+    final roleKey = role.trim().toLowerCase();
+    if (roleKey != 'user' && roleKey != 'author') {
+      throw ApiException(
+        message: 'Role must be user or author.',
+        statusCode: 422,
+      );
+    }
+
+    final response = await _api.post(
+      ApiConstants.createAccount,
+      data: {
+        'name': name,
+        'email': email,
+        'password': password,
+        'password_confirmation': passwordConfirmation,
+        'role': roleKey,
+        if (roleKey == 'author' && bio != null && bio.trim().isNotEmpty)
+          'bio': bio.trim(),
+      },
+    );
+
+    return _persistAuthResponse(
+      response.data,
+      statusCode: response.statusCode,
+      missingTokenMessage: 'Account created but no token was returned.',
+      missingUserMessage: 'Account created but user data was missing.',
+    );
+  }
+
+  Future<AuthResult> _persistAuthResponse(
+    dynamic body, {
+    int? statusCode,
+    required String missingTokenMessage,
+    required String missingUserMessage,
+  }) async {
+    final root = _asMap(body);
     final message = root['message']?.toString();
     final payload = _loginPayload(root);
 
     final token = _extractToken(payload) ?? _extractToken(root);
     if (token == null || token.isEmpty) {
       throw ApiException(
-        message: 'Login succeeded but no token was returned.',
-        statusCode: response.statusCode,
+        message: missingTokenMessage,
+        statusCode: statusCode,
       );
     }
 
     final userJson = payload['user'] ?? root['user'];
     if (userJson is! Map) {
       throw ApiException(
-        message: 'Login succeeded but user data was missing.',
-        statusCode: response.statusCode,
+        message: missingUserMessage,
+        statusCode: statusCode,
       );
     }
 
     final user = AuthUser.fromJson(Map<String, dynamic>.from(userJson));
 
     if (!user.isUserRole) {
+      await _tokens.clear();
       throw ApiException(
         message:
             'This app is for library users only. Admin accounts cannot sign in here.',
@@ -243,6 +322,7 @@ class AuthApi extends ChangeNotifier {
         status != 'active' &&
         status != '1' &&
         status != 'enabled') {
+      await _tokens.clear();
       throw ApiException(
         message: 'Your account is not active. Contact support.',
         statusCode: 403,

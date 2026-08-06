@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/features/auth/presentation/login_page.dart';
+import 'package:elibra_app/features/auth/presentation/register_page.dart';
 import 'package:elibra_app/features/books/presentation/book_detail_page.dart';
 import 'package:elibra_app/features/books/presentation/book_reader_page.dart';
 import 'package:elibra_app/features/books/presentation/books_list_page.dart';
@@ -8,6 +9,7 @@ import 'package:elibra_app/features/profile/presentation/profile_detail_page.dar
 
 class AppRoutes {
   static const login = '/login';
+  static const register = '/register';
   static const home = '/home';
   static const books = '/books';
   static const bookDetail = '/book-detail';
@@ -22,6 +24,11 @@ class AppRouter {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => const LoginPage(),
+        );
+      case AppRoutes.register:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const RegisterPage(),
         );
       case AppRoutes.home:
         return MaterialPageRoute(
@@ -45,12 +52,21 @@ class AppRouter {
           builder: (_) => const ProfileDetailPage(),
         );
       case AppRoutes.bookReader:
-        final bookId = settings.arguments as String? ?? '';
+        final args = settings.arguments;
+        String bookId = '';
+        var trial = false;
+        if (args is String) {
+          bookId = args;
+        } else if (args is Map) {
+          bookId = args['bookId']?.toString() ?? '';
+          trial = args['trial'] == true;
+        }
         return PageRouteBuilder(
           settings: settings,
           transitionDuration: const Duration(milliseconds: 420),
           reverseTransitionDuration: const Duration(milliseconds: 320),
-          pageBuilder: (_, __, ___) => BookReaderPage(bookId: bookId),
+          pageBuilder: (_, __, ___) =>
+              BookReaderPage(bookId: bookId, trial: trial),
           transitionsBuilder: (_, animation, __, child) {
             final curved = CurvedAnimation(
               parent: animation,

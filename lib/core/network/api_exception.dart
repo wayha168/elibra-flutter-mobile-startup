@@ -40,6 +40,28 @@ class ApiException implements Exception {
     );
   }
 
+  /// Flatten Laravel `errors` map into a single message for toasts.
+  String get displayMessage {
+    if (errors == null || errors!.isEmpty) return message;
+    final parts = <String>[];
+    errors!.forEach((key, value) {
+      if (value is List && value.isNotEmpty) {
+        parts.add(value.first.toString());
+      } else if (value != null) {
+        parts.add(value.toString());
+      }
+    });
+    if (parts.isEmpty) return message;
+    return parts.join('\n');
+  }
+
+  String? fieldError(String field) {
+    final value = errors?[field];
+    if (value is List && value.isNotEmpty) return value.first.toString();
+    if (value is String && value.isNotEmpty) return value;
+    return null;
+  }
+
   @override
   String toString() => 'ApiException($statusCode): $message';
 }

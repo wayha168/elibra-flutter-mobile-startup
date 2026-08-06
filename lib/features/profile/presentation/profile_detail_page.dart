@@ -283,8 +283,7 @@ class _InfoRow extends StatelessWidget {
   const _InfoRow({
     required this.label,
     required this.value,
-    this.isLast = false,
-  });
+  }) : isLast = false;
 
   final String label;
   final String value;

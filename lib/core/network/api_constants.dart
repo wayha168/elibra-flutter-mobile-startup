@@ -9,11 +9,19 @@ class ApiConstants {
   static const logout = 'logout';
   static const me = 'me';
   static const register = 'register';
+  static const createAccount = 'create-account';
 
   // Resources
   static const books = 'books';
   static const authors = 'authors';
   static const categories = 'categories';
+  static const images = 'images';
+
+  /// Absolute URL for a stored image id (Bearer auth may be required).
+  static String? imageUrl(String? imageId) {
+    if (imageId == null || imageId.isEmpty) return null;
+    return '$baseUrl$images/$imageId';
+  }
 
   /// Allowed FE role names / slugs (case-insensitive).
   static const userRoleNames = {'user', 'users', 'reader', 'member'};

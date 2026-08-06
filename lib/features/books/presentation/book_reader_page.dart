@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:elibra_app/app/router.dart';
+import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
@@ -9,9 +11,14 @@ import 'package:elibra_app/shared/widgets/glass.dart';
 import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
 
 class BookReaderPage extends StatefulWidget {
-  const BookReaderPage({super.key, required this.bookId});
+  const BookReaderPage({
+    super.key,
+    required this.bookId,
+    this.trial = false,
+  });
 
   final String bookId;
+  final bool trial;
 
   @override
   State<BookReaderPage> createState() => _BookReaderPageState();
@@ -79,13 +86,56 @@ class _BookReaderPageState extends State<BookReaderPage> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final book = _book;
-    final unlocked = LibraryStore.instance.canRead(widget.bookId);
+    final owned = LibraryStore.instance.canRead(widget.bookId);
+    final loggedIn = AuthApi.instance.isLoggedIn;
+    final unlocked = owned || (widget.trial && loggedIn);
 
     if (_loading) {
       return Scaffold(
         body: AmbientBackground(
           child: Center(
             child: CircularProgressIndicator(color: p.brand600, strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    if (!loggedIn) {
+      return Scaffold(
+        body: AmbientBackground(
+          child: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock_outline_rounded, size: 40, color: p.brand600),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Sign in to read this book',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).pushNamed(AppRoutes.login);
+                      },
+                      child: Text('Go to login', style: TextStyle(color: p.brand600)),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: Text('Go back', style: TextStyle(color: p.textMuted)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       );

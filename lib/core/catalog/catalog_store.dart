@@ -1,8 +1,9 @@
-import 'package:flutter/foundation.dart';
+import 'package:elibra_app/data/api/images_api.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
 import 'package:elibra_app/data/models/models.dart';
+import 'package:flutter/foundation.dart';
 
-/// In-memory catalog loaded from `/books`, `/categories`, `/authors`.
+/// In-memory catalog loaded from `/books`, `/categories`, `/authors`, `/images`.
 class CatalogStore extends ChangeNotifier {
   CatalogStore._();
   static final CatalogStore instance = CatalogStore._();
@@ -54,6 +55,9 @@ class CatalogStore extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Load images alongside books so covers can resolve image_id → url.
+      final imagesFuture =
+          ImagesApi.instance.loadAll(force: force).catchError((Object _) {});
       final booksFuture = BooksApi.instance.fetchBooks();
       final catsFuture = CategoriesApi.instance.fetchCategories();
       final authorsFuture = AuthorsApi.instance.fetchAuthors().catchError(
@@ -63,8 +67,8 @@ class CatalogStore extends ChangeNotifier {
       final rawBooks = await booksFuture;
       final cats = await catsFuture;
       final authors = await authorsFuture;
+      await imagesFuture;
 
-      // Enrich author names when book payload only has author_id.
       final authorMap = {for (final a in authors) a.id: a};
       final books = [
         for (var i = 0; i < rawBooks.length; i++)
@@ -93,25 +97,11 @@ class CatalogStore extends ChangeNotifier {
       final author = authorById(book.authorId);
       final enriched = author == null || book.author != 'Unknown author'
           ? book
-          : Book(
-              id: book.id,
-              title: book.title,
-              author: author.name,
-              authorId: book.authorId,
-              category: book.category,
-              categoryId: book.categoryId,
-              rating: book.rating,
-              pages: book.pages,
-              description: book.description,
-              price: book.price,
-              subscribePrice: book.subscribePrice,
-              tone: book.tone,
-              likesCount: book.likesCount,
-              hasPdf: book.hasPdf,
-              canPreview: book.canPreview,
-              onSale: book.onSale,
-            );
+          : book.copyWith(author: author.name);
       _books = [..._books, enriched];
+      if (enriched.imageId != null) {
+        ImagesApi.instance.resolveUrl(enriched.imageId);
+      }
       notifyListeners();
       return enriched;
     } catch (_) {
@@ -121,43 +111,9 @@ class CatalogStore extends ChangeNotifier {
 
   Book _withAuthor(Book book, Map<String, Author> authors, {required int tone}) {
     final author = authors[book.authorId];
-    if (author == null && book.author != 'Unknown author') {
-      return Book(
-        id: book.id,
-        title: book.title,
-        author: book.author,
-        authorId: book.authorId,
-        category: book.category,
-        categoryId: book.categoryId,
-        rating: book.rating,
-        pages: book.pages,
-        description: book.description,
-        price: book.price,
-        subscribePrice: book.subscribePrice,
-        tone: tone,
-        likesCount: book.likesCount,
-        hasPdf: book.hasPdf,
-        canPreview: book.canPreview,
-        onSale: book.onSale,
-      );
-    }
-    return Book(
-      id: book.id,
-      title: book.title,
+    return book.copyWith(
       author: author?.name ?? book.author,
-      authorId: book.authorId,
-      category: book.category,
-      categoryId: book.categoryId,
-      rating: book.rating,
-      pages: book.pages,
-      description: book.description,
-      price: book.price,
-      subscribePrice: book.subscribePrice,
       tone: tone,
-      likesCount: book.likesCount,
-      hasPdf: book.hasPdf,
-      canPreview: book.canPreview,
-      onSale: book.onSale,
     );
   }
 }

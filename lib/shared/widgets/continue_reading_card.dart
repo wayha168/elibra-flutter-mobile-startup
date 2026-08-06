@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
+import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 
 class ContinueReadingCard extends StatelessWidget {
@@ -23,14 +24,8 @@ class ContinueReadingCard extends StatelessWidget {
     final total = book.pages.clamp(1, 999);
     final current = (pageIndex + 1).clamp(1, total);
     final progress = total == 0 ? 0.0 : current / total;
-    final tones = [
-      [p.brand100, p.brand200],
-      [p.brand200, p.brand100],
-      [p.brand50, p.brand100],
-      [Color.lerp(p.brand400, p.brand50, 0.75)!, p.brand100],
-      [Color.lerp(p.brand500, Colors.white, 0.8)!, p.brand200],
-    ];
-    final tone = tones[book.tone % tones.length];
+    final coverW = compact ? 56.0 : 64.0;
+    final coverH = compact ? 76.0 : 88.0;
 
     return GestureDetector(
       onTap: onResume,
@@ -39,18 +34,12 @@ class ContinueReadingCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            Container(
-              width: compact ? 56 : 64,
-              height: compact ? 76 : 88,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: tone,
-                ),
-              ),
-              child: Icon(Icons.menu_book_rounded, color: p.brand600, size: 28),
+            BookCover(
+              book: book,
+              width: coverW,
+              height: coverH,
+              borderRadius: BorderRadius.circular(12),
+              iconSize: 28,
             ),
             const SizedBox(width: 14),
             Expanded(

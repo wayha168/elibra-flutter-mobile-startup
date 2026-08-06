@@ -80,6 +80,8 @@ class AppTextField extends StatelessWidget {
     this.hintText,
     this.prefixIcon,
     this.suffixIcon,
+    this.errorText,
+    this.onChanged,
   });
 
   final String label;
@@ -89,6 +91,8 @@ class AppTextField extends StatelessWidget {
   final String? hintText;
   final IconData? prefixIcon;
   final Widget? suffixIcon;
+  final String? errorText;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -109,9 +113,11 @@ class AppTextField extends StatelessWidget {
           controller: controller,
           obscureText: obscureText,
           keyboardType: keyboardType,
+          onChanged: onChanged,
           style: TextStyle(color: p.textPrimary, fontSize: 14),
           decoration: InputDecoration(
             hintText: hintText,
+            errorText: errorText,
             filled: true,
             fillColor: p.inputBg,
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),

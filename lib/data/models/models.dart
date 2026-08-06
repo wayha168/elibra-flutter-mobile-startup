@@ -1,3 +1,5 @@
+import 'package:elibra_app/core/network/api_constants.dart';
+
 class Book {
   const Book({
     required this.id,
@@ -16,6 +18,8 @@ class Book {
     this.hasPdf = false,
     this.canPreview = false,
     this.onSale = false,
+    this.imageId,
+    this.coverUrl,
   });
 
   final String id;
@@ -34,9 +38,52 @@ class Book {
   final bool hasPdf;
   final bool canPreview;
   final bool onSale;
+  final String? imageId;
+  final String? coverUrl;
 
   String get priceLabel => '\$${price.toStringAsFixed(2)}';
   String get subscribeLabel => '\$${subscribePrice.toStringAsFixed(2)}/mo';
+
+  /// Prefer explicit cover URL, else resolve from [imageId].
+  String? get resolvedCoverUrl {
+    if (coverUrl != null && coverUrl!.isNotEmpty) {
+      final u = coverUrl!;
+      if (u.startsWith('http://') || u.startsWith('https://')) return u;
+      if (u.startsWith('/')) {
+        final origin = ApiConstants.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
+        return '$origin$u';
+      }
+      return '${ApiConstants.baseUrl}$u';
+    }
+    return ApiConstants.imageUrl(imageId);
+  }
+
+  Book copyWith({
+    String? author,
+    String? authorId,
+    int? tone,
+  }) {
+    return Book(
+      id: id,
+      title: title,
+      author: author ?? this.author,
+      authorId: authorId ?? this.authorId,
+      category: category,
+      categoryId: categoryId,
+      rating: rating,
+      pages: pages,
+      description: description,
+      price: price,
+      subscribePrice: subscribePrice,
+      tone: tone ?? this.tone,
+      likesCount: likesCount,
+      hasPdf: hasPdf,
+      canPreview: canPreview,
+      onSale: onSale,
+      imageId: imageId,
+      coverUrl: coverUrl,
+    );
+  }
 
   factory Book.fromJson(Map<String, dynamic> json, {int tone = 0}) {
     final category = json['category'];
@@ -63,6 +110,17 @@ class Book {
     final likes = _toInt(json['likes_count']);
     final trialPages = _toInt(json['trial_pages'], fallback: 15);
 
+    final imageId = json['image_id']?.toString();
+    String? coverUrl = json['cover_url']?.toString() ??
+        json['image_url']?.toString() ??
+        json['cover']?.toString();
+    final image = json['image'];
+    if ((coverUrl == null || coverUrl.isEmpty) && image is Map) {
+      coverUrl = image['url']?.toString() ??
+          image['path']?.toString() ??
+          image['src']?.toString();
+    }
+
     return Book(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? 'Untitled',
@@ -80,6 +138,8 @@ class Book {
       hasPdf: json['has_pdf'] == true,
       canPreview: json['can_preview'] == true,
       onSale: json['on_sale'] == true,
+      imageId: imageId,
+      coverUrl: coverUrl,
     );
   }
 

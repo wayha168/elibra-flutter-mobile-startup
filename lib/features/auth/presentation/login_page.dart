@@ -39,6 +39,14 @@ class _LoginPageState extends State<LoginPage> {
     Navigator.of(context).pushReplacementNamed(AppRoutes.home);
   }
 
+  void _afterAuthSuccess() {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(true);
+    } else {
+      _goHome();
+    }
+  }
+
   Future<void> _signIn() async {
     final email = _email.text.trim();
     final password = _password.text;
@@ -62,7 +70,7 @@ class _LoginPageState extends State<LoginPage> {
             ? result.message!
             : 'Welcome, ${result.user.displayName}',
       );
-      _goHome();
+      _afterAuthSuccess();
     } on ApiException catch (e) {
       if (!mounted) return;
       AppToast.error(context, e.message);
@@ -210,24 +218,32 @@ class _LoginPageState extends State<LoginPage> {
                               variant: AppButtonVariant.outline,
                             ),
                             const SizedBox(height: 12),
-                            Text.rich(
-                              TextSpan(
-                                text: 'New here? ',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textSecondary,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: 'Create account',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: p.brand600,
-                                    ),
+                            GestureDetector(
+                              onTap: _loading
+                                  ? null
+                                  : () {
+                                      Navigator.of(context)
+                                          .pushNamed(AppRoutes.register);
+                                    },
+                              child: Text.rich(
+                                TextSpan(
+                                  text: 'New here? ',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textSecondary,
                                   ),
-                                ],
+                                  children: [
+                                    TextSpan(
+                                      text: 'Create account',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: p.brand600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                textAlign: TextAlign.center,
                               ),
-                              textAlign: TextAlign.center,
                             ),
                           ],
                         ),

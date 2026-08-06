@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
+import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
+import 'package:elibra_app/shared/widgets/app_toast.dart';
+import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/buttons.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 
@@ -60,6 +63,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
   }
 
   void _postComment() {
+    if (!_requireAuth()) return;
     final text = _commentController.text.trim();
     if (text.isEmpty) return;
     setState(() {
@@ -77,7 +81,16 @@ class _BookDetailPageState extends State<BookDetailPage> {
     });
   }
 
+  /// Trial / buy / read require a signed-in user.
+  bool _requireAuth() {
+    if (AuthApi.instance.isLoggedIn) return true;
+    AppToast.info(context, 'Please sign in to continue');
+    Navigator.of(context).pushNamed(AppRoutes.login);
+    return false;
+  }
+
   Future<void> _confirmBuy(Book book) async {
+    if (!_requireAuth()) return;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -97,6 +110,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
   }
 
   Future<void> _confirmSubscribe(Book book) async {
+    if (!_requireAuth()) return;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -115,10 +129,13 @@ class _BookDetailPageState extends State<BookDetailPage> {
     }
   }
 
-  void _openReader(Book book) {
+  void _openReader(Book book, {bool trial = false}) {
+    if (!_requireAuth()) return;
     Navigator.of(context).pushNamed(
       AppRoutes.bookReader,
-      arguments: book.id,
+      arguments: trial
+          ? {'bookId': book.id, 'trial': true}
+          : book.id,
     );
   }
 
@@ -146,14 +163,6 @@ class _BookDetailPageState extends State<BookDetailPage> {
     }
 
     final unlocked = _library.canRead(book.id);
-    final tones = [
-      [p.brand100, p.brand200],
-      [p.brand200, p.brand100],
-      [p.brand50, p.brand100],
-      [Color.lerp(p.brand400, p.brand50, 0.75)!, p.brand100],
-      [Color.lerp(p.brand500, Colors.white, 0.8)!, p.brand200],
-    ];
-    final tone = tones[book.tone % tones.length];
 
     return Scaffold(
       body: AmbientBackground(
@@ -204,24 +213,12 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          GlassPanel(
+                          BookCover(
+                            book: book,
+                            width: 120,
+                            height: 168,
                             borderRadius: BorderRadius.circular(18),
-                            child: Container(
-                              width: 120,
-                              height: 168,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: tone,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.menu_book_rounded,
-                                size: 40,
-                                color: p.brand600,
-                              ),
-                            ),
+                            iconSize: 40,
                           ),
                           const SizedBox(width: 16),
                           Expanded(
@@ -400,7 +397,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                         childCount: _comments.length,
                       ),
                     ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                  const SliverToBoxAdapter(child: SizedBox(height: 180)),
                 ],
               ),
             ),
@@ -422,21 +419,36 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                 : 'Read now',
                             onPressed: () => _openReader(book),
                           )
-                        : Row(
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(
-                                child: AppButton(
-                                  label: 'Subscribe',
-                                  variant: AppButtonVariant.outline,
-                                  onPressed: () => _confirmSubscribe(book),
-                                ),
+                              AppButton(
+                                label: 'Read trial',
+                                variant: AppButtonVariant.outline,
+                                onPressed: () =>
+                                    _openReader(book, trial: true),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: AppButton(
-                                  label: 'Buy · ${book.priceLabel}',
-                                  onPressed: () => _confirmBuy(book),
-                                ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Subscribe',
+                                      variant: AppButtonVariant.outline,
+                                      onPressed: () =>
+                                          _confirmSubscribe(book),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: AppButton(
+                                      label: book.price <= 0
+                                          ? 'Get free'
+                                          : 'Buy · ${book.priceLabel}',
+                                      onPressed: () => _confirmBuy(book),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

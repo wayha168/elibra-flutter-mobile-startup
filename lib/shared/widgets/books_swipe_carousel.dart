@@ -99,7 +99,7 @@ class _BooksSwipeCarouselState extends State<BooksSwipeCarousel> {
             ),
           ),
         SizedBox(
-          height: 248,
+          height: 256,
           child: ScrollConfiguration(
             behavior: const MouseDragScrollBehavior(),
             child: NotificationListener<ScrollNotification>(
@@ -144,13 +144,16 @@ class _BooksSwipeCarouselState extends State<BooksSwipeCarousel> {
                         padding: EdgeInsets.only(
                           left: index == 0 ? 20 : 6,
                           right: 6,
-                          top: 4,
-                          bottom: 4,
+                          top: 2,
+                          bottom: 2,
                         ),
-                        child: Transform.scale(
-                          scale: scale,
-                          alignment: Alignment.centerLeft,
-                          child: Opacity(opacity: opacity, child: child),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Transform.scale(
+                            scale: scale,
+                            alignment: Alignment.centerLeft,
+                            child: Opacity(opacity: opacity, child: child),
+                          ),
                         ),
                       );
                     },

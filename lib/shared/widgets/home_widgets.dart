@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
+import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 
 class CategoryChips extends StatelessWidget {
@@ -80,14 +81,6 @@ class BookCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final tones = [
-      [p.brand100, p.brand200],
-      [p.brand200, p.brand100],
-      [p.brand50, p.brand100],
-      [Color.lerp(p.brand400, p.brand50, 0.75)!, p.brand100],
-      [Color.lerp(p.brand500, Colors.white, 0.8)!, p.brand200],
-    ];
-    final tone = tones[book.tone % tones.length];
 
     return GestureDetector(
       onTap: onTap,
@@ -95,27 +88,15 @@ class BookCard extends StatelessWidget {
         width: 140,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            GlassPanel(
+            BookCover(
+              book: book,
+              width: 140,
+              height: 176,
               borderRadius: BorderRadius.circular(16),
-              child: Container(
-                width: 140,
-                height: 180,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: tone,
-                  ),
-                ),
-                child: Icon(
-                  Icons.menu_book_rounded,
-                  size: 36,
-                  color: p.brand600,
-                ),
-              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Text(
               book.title,
               maxLines: 2,
@@ -124,7 +105,7 @@ class BookCard extends StatelessWidget {
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: p.textPrimary,
-                height: 1.3,
+                height: 1.25,
               ),
             ),
             const SizedBox(height: 2),
@@ -132,7 +113,11 @@ class BookCard extends StatelessWidget {
               book.author,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: p.textMuted),
+              style: TextStyle(
+                fontSize: 11,
+                color: p.textMuted,
+                height: 1.2,
+              ),
             ),
           ],
         ),
