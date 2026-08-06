@@ -1,0 +1,500 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:elibra_app/core/catalog/catalog_store.dart';
+import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/theme/theme_controller.dart';
+import 'package:elibra_app/data/models/models.dart';
+import 'package:elibra_app/shared/widgets/glass.dart';
+import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
+
+class BookReaderPage extends StatefulWidget {
+  const BookReaderPage({super.key, required this.bookId});
+
+  final String bookId;
+
+  @override
+  State<BookReaderPage> createState() => _BookReaderPageState();
+}
+
+class _BookReaderPageState extends State<BookReaderPage> {
+  late final PageController _pageController;
+  List<BookPage> _pages = const [];
+  Book? _book;
+  int _index = 0;
+  bool _chromeVisible = true;
+  bool _loading = true;
+  double _fontScale = 1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _load();
+  }
+
+  Future<void> _load() async {
+    await CatalogStore.instance.load();
+    final book = await CatalogStore.instance.ensureBook(widget.bookId);
+    final pages = book?.readerPages() ?? const <BookPage>[];
+    final saved = LibraryStore.instance.pageFor(widget.bookId);
+    final initial = pages.isEmpty ? 0 : saved.clamp(0, pages.length - 1);
+    if (!mounted) return;
+    setState(() {
+      _book = book;
+      _pages = pages;
+      _index = initial;
+      _loading = false;
+    });
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(initial);
+    }
+    LibraryStore.instance.saveProgress(widget.bookId, initial);
+  }
+
+  @override
+  void dispose() {
+    LibraryStore.instance.saveProgress(widget.bookId, _index);
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _toggleChrome() => setState(() => _chromeVisible = !_chromeVisible);
+
+  void _onPageChanged(int i) {
+    setState(() => _index = i);
+    LibraryStore.instance.saveProgress(widget.bookId, i);
+  }
+
+  void _goTo(int page) {
+    if (page < 0 || page >= _pages.length) return;
+    _pageController.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final book = _book;
+    final unlocked = LibraryStore.instance.canRead(widget.bookId);
+
+    if (_loading) {
+      return Scaffold(
+        body: AmbientBackground(
+          child: Center(
+            child: CircularProgressIndicator(color: p.brand600, strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    if (book == null || !unlocked) {
+      return Scaffold(
+        body: AmbientBackground(
+          child: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock_outline_rounded, size: 40, color: p.brand600),
+                    const SizedBox(height: 12),
+                    Text(
+                      book == null
+                          ? 'Book not found'
+                          : 'Subscribe or buy to read this book',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: Text('Go back', style: TextStyle(color: p.brand600)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final progress = _pages.isEmpty ? 0.0 : (_index + 1) / _pages.length;
+
+    return Scaffold(
+      backgroundColor: p.surfacePage,
+      body: ScrollConfiguration(
+        behavior: const MouseDragScrollBehavior(),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.lerp(p.surfacePage, p.brand50, 0.45)!,
+                      p.surfacePage,
+                      Color.lerp(p.surfacePage, p.brand100, 0.25)!,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Page content — full area stays draggable (mouse + touch)
+            Positioned.fill(
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: _pages.length,
+                onPageChanged: _onPageChanged,
+                itemBuilder: (context, index) {
+                  return AnimatedBuilder(
+                    animation: _pageController,
+                    builder: (context, child) {
+                      var rotateY = 0.0;
+                      var scale = 1.0;
+                      var opacity = 1.0;
+                      if (_pageController.hasClients &&
+                          _pageController.position.haveDimensions) {
+                        final page = _pageController.page ??
+                            _pageController.initialPage.toDouble();
+                        final delta = (page - index).clamp(-1.0, 1.0);
+                        rotateY = delta * 0.22;
+                        scale = 1.0 - (delta.abs() * 0.04);
+                        opacity = 1.0 - (delta.abs() * 0.2);
+                      }
+
+                      final alignment = rotateY > 0
+                          ? Alignment.centerLeft
+                          : rotateY < 0
+                              ? Alignment.centerRight
+                              : Alignment.center;
+
+                      return Transform(
+                        alignment: alignment,
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.0012)
+                          ..rotateY(rotateY)
+                          ..scaleByDouble(scale, scale, 1, 1),
+                        child: Opacity(opacity: opacity, child: child),
+                      );
+                    },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toggleChrome,
+                      child: _ReaderPageCard(
+                        page: _pages[index],
+                        title: book.title,
+                        fontScale: _fontScale,
+                        pageNumber: index + 1,
+                        totalPages: _pages.length,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            // Chrome only at top/bottom — middle stays open for drag-swipe
+            SafeArea(
+              child: Stack(
+                children: [
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: AnimatedOpacity(
+                      opacity: _chromeVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      child: IgnorePointer(
+                        ignoring: !_chromeVisible,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+                          child: GlassPanel(
+                            borderRadius: BorderRadius.circular(18),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              children: [
+                                IconButton(
+                                  onPressed: () =>
+                                      Navigator.of(context).maybePop(),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        book.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textPrimary,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      Text(
+                                        _pages[_index].chapter,
+                                        style: TextStyle(
+                                          color: p.textMuted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Smaller text',
+                                  onPressed: () {
+                                    setState(() {
+                                      _fontScale =
+                                          math.max(0.85, _fontScale - 0.1);
+                                    });
+                                  },
+                                  icon: Icon(
+                                    Icons.text_decrease_rounded,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Larger text',
+                                  onPressed: () {
+                                    setState(() {
+                                      _fontScale =
+                                          math.min(1.4, _fontScale + 0.1);
+                                    });
+                                  },
+                                  icon: Icon(
+                                    Icons.text_increase_rounded,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AnimatedOpacity(
+                      opacity: _chromeVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      child: IgnorePointer(
+                        ignoring: !_chromeVisible,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: GlassPanel(
+                            borderRadius: BorderRadius.circular(20),
+                            padding:
+                                const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      'Page ${_index + 1}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      '${_pages.length} pages',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: progress,
+                                    minHeight: 5,
+                                    backgroundColor: p.brand100,
+                                    color: p.brand500,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    _NavChip(
+                                      icon: Icons.chevron_left_rounded,
+                                      enabled: _index > 0,
+                                      onTap: () => _goTo(_index - 1),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    GestureDetector(
+                                      onTap: _toggleChrome,
+                                      child: Text(
+                                        'Drag to swipe · tap page to hide UI',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    _NavChip(
+                                      icon: Icons.chevron_right_rounded,
+                                      enabled: _index < _pages.length - 1,
+                                      onTap: () => _goTo(_index + 1),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavChip extends StatelessWidget {
+  const _NavChip({
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: enabled ? p.brand100 : p.surfaceGlass,
+          border: Border.all(color: p.borderGlass),
+        ),
+        child: Icon(
+          icon,
+          color: enabled ? p.brand700 : p.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
+class _ReaderPageCard extends StatelessWidget {
+  const _ReaderPageCard({
+    required this.page,
+    required this.title,
+    required this.fontScale,
+    required this.pageNumber,
+    required this.totalPages,
+  });
+
+  final BookPage page;
+  final String title;
+  final double fontScale;
+  final int pageNumber;
+  final int totalPages;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 72, 18, 110),
+        child: GlassPanel(
+          borderRadius: BorderRadius.circular(22),
+          padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                page.chapter,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.8,
+                  color: p.brand600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: p.textMuted,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Expanded(
+                // Vertical scroll only when content overflows; does not block
+                // horizontal PageView drag (mouse included via parent config).
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Text(
+                    page.content,
+                    style: TextStyle(
+                      fontSize: 16.5 * fontScale,
+                      height: 1.7,
+                      color: p.textPrimary,
+                      letterSpacing: 0.1,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  '$pageNumber / $totalPages',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: p.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

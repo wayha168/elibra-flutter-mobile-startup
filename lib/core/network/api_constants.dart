@@ -1,15 +1,30 @@
 /// Base URL for the E-Libra REST API (Axios-style client uses Dio under the hood).
 class ApiConstants {
-  static const baseUrl = 'https://elibra.skinme.store/v1/';
+  // Keep trailing slash so relative paths resolve under /api/v1/
+  // static const baseUrl = 'https://elibra.skinme.store/v1/';
+  static const baseUrl = 'http://localhost:8000/api/v1/';
 
-  // Auth
-  static const login = 'auth/login';
-  static const logout = 'auth/logout';
-  static const me = 'auth/me';
-  static const register = 'auth/register';
+  // Auth — no leading slash (avoids Dio dropping /api/v1)
+  static const login = 'login';
+  static const logout = 'logout';
+  static const me = 'me';
+  static const register = 'register';
 
-  // Example resources — adjust paths to match your backend routes.
+  // Resources
   static const books = 'books';
-  static const schools = 'schools';
+  static const authors = 'authors';
   static const categories = 'categories';
+
+  /// Allowed FE role names / slugs (case-insensitive).
+  static const userRoleNames = {'user', 'users', 'reader', 'member'};
+
+  /// Blocked FE role names (admin / staff cannot use this app).
+  static const blockedRoleNames = {
+    'admin',
+    'administrator',
+    'superadmin',
+    'super_admin',
+    'staff',
+    'moderator',
+  };
 }

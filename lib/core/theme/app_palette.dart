@@ -6,6 +6,7 @@ class AppPalette {
   const AppPalette({
     required this.id,
     required this.label,
+    required this.isDark,
     required this.brand50,
     required this.brand100,
     required this.brand200,
@@ -32,6 +33,7 @@ class AppPalette {
 
   final AppThemeId id;
   final String label;
+  final bool isDark;
   final Color brand50;
   final Color brand100;
   final Color brand200;
@@ -55,9 +57,12 @@ class AppPalette {
   final Color inputBg;
   final List<Color> dotColors;
 
+  // ─── Light ───────────────────────────────────────────────
+
   static const forest = AppPalette(
     id: AppThemeId.forest,
     label: 'Forest',
+    isDark: false,
     brand50: Color(0xFFF0FAF3),
     brand100: Color(0xFFD9F2E1),
     brand200: Color(0xFFB5E4C4),
@@ -85,6 +90,7 @@ class AppPalette {
   static const ocean = AppPalette(
     id: AppThemeId.ocean,
     label: 'Ocean',
+    isDark: false,
     brand50: Color(0xFFEEF7FB),
     brand100: Color(0xFFD4EBF5),
     brand200: Color(0xFFA9D7EA),
@@ -112,6 +118,7 @@ class AppPalette {
   static const sunset = AppPalette(
     id: AppThemeId.sunset,
     label: 'Sunset',
+    isDark: false,
     brand50: Color(0xFFFFF6EF),
     brand100: Color(0xFFFFE6D4),
     brand200: Color(0xFFFFC9A3),
@@ -139,6 +146,7 @@ class AppPalette {
   static const midnight = AppPalette(
     id: AppThemeId.midnight,
     label: 'Midnight',
+    isDark: true,
     brand50: Color(0xFF1A2430),
     brand100: Color(0xFF243142),
     brand200: Color(0xFF334860),
@@ -159,18 +167,118 @@ class AppPalette {
     blobA: Color(0xFF1E4A36),
     blobB: Color(0xFF163040),
     blobC: Color(0xFF2A5C44),
-    inputBg: Color(0x0FFFFFFF),
+    inputBg: Color(0x14FFFFFF),
     dotColors: [Color(0xFF3DB870), Color(0xFF0E141C)],
   );
 
-  static AppPalette of(AppThemeId id) {
+  // ─── Dark variants of color themes ───────────────────────
+
+  static const forestDark = AppPalette(
+    id: AppThemeId.forest,
+    label: 'Forest',
+    isDark: true,
+    brand50: Color(0xFF15241A),
+    brand100: Color(0xFF1C3224),
+    brand200: Color(0xFF2A4A34),
+    brand400: Color(0xFF5DCB78),
+    brand500: Color(0xFF3DB870),
+    brand600: Color(0xFF2F9A5A),
+    brand700: Color(0xFF248048),
+    surfacePage: Color(0xFF0C1410),
+    surfaceGlass: Color(0x9918211A),
+    surfaceGlassStrong: Color(0xC2222E24),
+    surfaceGlassNav: Color(0xD4121C16),
+    textPrimary: Color(0xFFE6F2EA),
+    textSecondary: Color(0xFFA0B8A8),
+    textMuted: Color(0xFF7A9484),
+    borderGlass: Color(0x22FFFFFF),
+    borderSoft: Color(0x335DCB78),
+    glow: Color(0x592FAD52),
+    blobA: Color(0xFF1A3D28),
+    blobB: Color(0xFF142820),
+    blobC: Color(0xFF254F36),
+    inputBg: Color(0x14FFFFFF),
+    dotColors: [Color(0xFF5DCB78), Color(0xFF0C1410)],
+  );
+
+  static const oceanDark = AppPalette(
+    id: AppThemeId.ocean,
+    label: 'Ocean',
+    isDark: true,
+    brand50: Color(0xFF121C24),
+    brand100: Color(0xFF1A2834),
+    brand200: Color(0xFF253848),
+    brand400: Color(0xFF4DB0D4),
+    brand500: Color(0xFF3AA0C8),
+    brand600: Color(0xFF2A88B0),
+    brand700: Color(0xFF1F6E90),
+    surfacePage: Color(0xFF0A1218),
+    surfaceGlass: Color(0x99162028),
+    surfaceGlassStrong: Color(0xC21E2C38),
+    surfaceGlassNav: Color(0xD4101820),
+    textPrimary: Color(0xFFE4F0F6),
+    textSecondary: Color(0xFF9BB0BE),
+    textMuted: Color(0xFF6F8A9A),
+    borderGlass: Color(0x22FFFFFF),
+    borderSoft: Color(0x334DB0D4),
+    glow: Color(0x591F91BC),
+    blobA: Color(0xFF163848),
+    blobB: Color(0xFF122430),
+    blobC: Color(0xFF1E4A5C),
+    inputBg: Color(0x14FFFFFF),
+    dotColors: [Color(0xFF4DB0D4), Color(0xFF0A1218)],
+  );
+
+  static const sunsetDark = AppPalette(
+    id: AppThemeId.sunset,
+    label: 'Sunset',
+    isDark: true,
+    brand50: Color(0xFF241812),
+    brand100: Color(0xFF322018),
+    brand200: Color(0xFF4A3024),
+    brand400: Color(0xFFF29A5A),
+    brand500: Color(0xFFE07A3E),
+    brand600: Color(0xFFC45F28),
+    brand700: Color(0xFF9E4A1E),
+    surfacePage: Color(0xFF140E0C),
+    surfaceGlass: Color(0x99241C18),
+    surfaceGlassStrong: Color(0xC2322824),
+    surfaceGlassNav: Color(0xD4181210),
+    textPrimary: Color(0xFFF6EDE6),
+    textSecondary: Color(0xFFB8A094),
+    textMuted: Color(0xFF8A7468),
+    borderGlass: Color(0x22FFFFFF),
+    borderSoft: Color(0x33F29A5A),
+    glow: Color(0x59E07A3E),
+    blobA: Color(0xFF4A2C1C),
+    blobB: Color(0xFF2C1A12),
+    blobC: Color(0xFF5C3824),
+    inputBg: Color(0x14FFFFFF),
+    dotColors: [Color(0xFFF29A5A), Color(0xFF140E0C)],
+  );
+
+  static AppPalette of(AppThemeId id, {bool dark = false}) {
+    // Midnight is always dark.
+    if (id == AppThemeId.midnight) return midnight;
+    if (!dark) {
+      switch (id) {
+        case AppThemeId.forest:
+          return forest;
+        case AppThemeId.ocean:
+          return ocean;
+        case AppThemeId.sunset:
+          return sunset;
+        case AppThemeId.midnight:
+          return midnight;
+      }
+    }
     switch (id) {
       case AppThemeId.forest:
-        return forest;
+        return forestDark;
       case AppThemeId.ocean:
-        return ocean;
+        return oceanDark;
       case AppThemeId.sunset:
-        return sunset;
+        return sunsetDark;
       case AppThemeId.midnight:
         return midnight;
     }

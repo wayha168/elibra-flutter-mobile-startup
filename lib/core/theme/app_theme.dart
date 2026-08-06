@@ -5,16 +5,13 @@ import 'package:elibra_app/core/theme/app_palette.dart';
 class AppTheme {
   static ThemeData fromPalette(AppPalette p) {
     final base = GoogleFonts.outfitTextTheme();
+    final brightness = p.isDark ? Brightness.dark : Brightness.light;
     return ThemeData(
       useMaterial3: true,
-      brightness: p.id == AppThemeId.midnight
-          ? Brightness.dark
-          : Brightness.light,
+      brightness: brightness,
       scaffoldBackgroundColor: p.surfacePage,
       colorScheme: ColorScheme(
-        brightness: p.id == AppThemeId.midnight
-            ? Brightness.dark
-            : Brightness.light,
+        brightness: brightness,
         primary: p.brand500,
         onPrimary: Colors.white,
         secondary: p.brand600,
@@ -80,7 +77,11 @@ class AppTheme {
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.brand400, width: 1.5),
         ),
-        labelStyle: TextStyle(color: p.textPrimary, fontSize: 13, fontWeight: FontWeight.w500),
+        labelStyle: TextStyle(
+          color: p.textPrimary,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
         hintStyle: TextStyle(color: p.textMuted),
       ),
     );

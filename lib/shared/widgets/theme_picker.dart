@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/core/theme/app_palette.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 
-/// Compact theme switcher — place outside forms (e.g. top of login).
+/// Compact theme switcher — color themes + dark mode toggle.
 class ThemeModeDropdown extends StatelessWidget {
   const ThemeModeDropdown({super.key});
 
@@ -19,54 +19,96 @@ class ThemeModeDropdown extends StatelessWidget {
     final p = controller.palette;
     final colors = _swatches[controller.id]!;
 
-    return PopupMenuButton<AppThemeId>(
-      tooltip: 'Switch theme',
+    return PopupMenuButton<Object>(
+      tooltip: 'Theme & dark mode',
       offset: const Offset(0, 40),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       color: p.surfaceGlassStrong,
-      onSelected: controller.setTheme,
+      onSelected: (value) {
+        if (value is AppThemeId) {
+          controller.setTheme(value);
+        } else if (value == 'toggle_dark') {
+          controller.toggleDarkMode();
+        }
+      },
       itemBuilder: (context) {
-        return AppThemeId.values.map((id) {
-          final palette = AppPalette.of(id);
-          final active = controller.id == id;
-          final swatch = _swatches[id]!;
-          return PopupMenuItem<AppThemeId>(
-            value: id,
+        return [
+          PopupMenuItem<Object>(
+            value: 'toggle_dark',
+            enabled: controller.id != AppThemeId.midnight,
             child: Row(
               children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: swatch,
-                    ),
-                    border: Border.all(
-                      color: active ? palette.textPrimary : Colors.transparent,
-                      width: 2,
-                    ),
-                  ),
+                Icon(
+                  controller.isDark
+                      ? Icons.dark_mode_rounded
+                      : Icons.light_mode_rounded,
+                  size: 20,
+                  color: p.brand600,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    palette.label,
+                    'Dark mode',
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                       color: p.textPrimary,
                     ),
                   ),
                 ),
-                if (active)
-                  Icon(Icons.check_rounded, size: 18, color: p.brand600),
+                Icon(
+                  controller.isDark
+                      ? Icons.toggle_on_rounded
+                      : Icons.toggle_off_rounded,
+                  size: 32,
+                  color: controller.isDark ? p.brand500 : p.textMuted,
+                ),
               ],
             ),
-          );
-        }).toList();
+          ),
+          const PopupMenuDivider(),
+          ...AppThemeId.values.map((id) {
+            final palette = AppPalette.of(id, dark: controller.isDark);
+            final active = controller.id == id;
+            final swatch = _swatches[id]!;
+            return PopupMenuItem<Object>(
+              value: id,
+              child: Row(
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: swatch,
+                      ),
+                      border: Border.all(
+                        color: active ? palette.textPrimary : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      palette.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (active)
+                    Icon(Icons.check_rounded, size: 18, color: p.brand600),
+                ],
+              ),
+            );
+          }),
+        ];
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -78,9 +120,17 @@ class ThemeModeDropdown extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Icon(
+              controller.isDark
+                  ? Icons.dark_mode_rounded
+                  : Icons.light_mode_rounded,
+              size: 16,
+              color: p.brand600,
+            ),
+            const SizedBox(width: 6),
             Container(
-              width: 18,
-              height: 18,
+              width: 16,
+              height: 16,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
@@ -90,13 +140,16 @@ class ThemeModeDropdown extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              p.label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: p.textPrimary,
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                controller.isDark ? '${p.label} · Dark' : p.label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
               ),
             ),
             const SizedBox(width: 2),
@@ -104,6 +157,43 @@ class ThemeModeDropdown extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Full-width dark mode switch for profile settings.
+class DarkModeSwitchTile extends StatelessWidget {
+  const DarkModeSwitchTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = ThemeScope.of(context);
+    final p = context.palette;
+    final locked = controller.id == AppThemeId.midnight;
+
+    return SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      secondary: Icon(
+        controller.isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+        color: p.brand600,
+      ),
+      title: Text(
+        'Dark mode',
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: p.textPrimary,
+        ),
+      ),
+      subtitle: Text(
+        locked ? 'Midnight is always dark' : 'Dim surfaces for night reading',
+        style: TextStyle(fontSize: 12, color: p.textMuted),
+      ),
+      value: controller.isDark,
+      activeTrackColor: p.brand500,
+      activeThumbColor: Colors.white,
+      onChanged: locked
+          ? null
+          : (value) => controller.setDarkMode(value),
     );
   }
 }

@@ -141,15 +141,15 @@ class BookCard extends StatelessWidget {
   }
 }
 
-class SchoolBanner extends StatelessWidget {
-  const SchoolBanner({
+class AuthorBanner extends StatelessWidget {
+  const AuthorBanner({
     super.key,
-    required this.school,
+    required this.author,
     this.variant = 0,
     this.onTap,
   });
 
-  final School school;
+  final Author author;
   final int variant;
   final VoidCallback? onTap;
 
@@ -162,6 +162,7 @@ class SchoolBanner extends StatelessWidget {
       [p.brand700, Color.lerp(p.brand500, const Color(0xFF1A2E22), 0.3)!],
     ];
     final colors = gradients[variant % gradients.length];
+    final initial = author.name.isNotEmpty ? author.name[0].toUpperCase() : 'A';
 
     return GestureDetector(
       onTap: onTap,
@@ -199,6 +200,28 @@ class SchoolBanner extends StatelessWidget {
                 ),
               ),
             ),
+            Positioned(
+              right: 8,
+              top: 8,
+              child: Container(
+                width: 48,
+                height: 48,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.2),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                ),
+                child: Text(
+                  initial,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -210,7 +233,7 @@ class SchoolBanner extends StatelessWidget {
                     border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
                   ),
                   child: const Text(
-                    'Featured School',
+                    'Featured Author',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -220,7 +243,7 @@ class SchoolBanner extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  school.name,
+                  author.name,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 22,
@@ -230,7 +253,7 @@ class SchoolBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  school.subtitle,
+                  author.subtitle,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.92),
                     fontSize: 13,
@@ -246,7 +269,7 @@ class SchoolBanner extends StatelessWidget {
 }
 
 class SearchFieldButton extends StatelessWidget {
-  const SearchFieldButton({super.key, this.onTap, this.hint = 'Search books, authors, schools…'});
+  const SearchFieldButton({super.key, this.onTap, this.hint = 'Search books, authors…'});
 
   final VoidCallback? onTap;
   final String hint;

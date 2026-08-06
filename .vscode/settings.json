@@ -1,0 +1,8 @@
+{
+  "dart.flutterHotReloadOnSave": "all",
+  "dart.hotReloadOnSave": "all",
+  "[dart]": {
+    "editor.formatOnSave": true,
+    "editor.formatOnType": true
+  }
+}
