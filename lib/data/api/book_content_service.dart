@@ -1,0 +1,558 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:elibra_app/core/network/api_client.dart';
+import 'package:elibra_app/core/network/api_constants.dart';
+import 'package:elibra_app/core/network/api_exception.dart';
+import 'package:elibra_app/data/models/models.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:syncfusion_flutter_pdf/pdf.dart';
+
+/// Loads book content from API PDF/text endpoints, converts PDF → reader pages,
+/// and caches results so reopening a book is fast.
+class BookContentService {
+  BookContentService._();
+  static final BookContentService instance = BookContentService._();
+
+  final _api = ApiClient.instance;
+  final _memoryPages = <String, List<BookPage>>{};
+  final _inflight = <String, Future<List<BookPage>>>{};
+
+  /// Progressive first-batch size so the reader opens quickly.
+  static const warmPages = 4;
+  static const charsPerPage = 900;
+
+  Future<List<BookPage>> loadPages(
+    Book book, {
+    int? maxPages,
+    bool trial = false,
+    void Function(List<BookPage> pages)? onProgress,
+  }) async {
+    final limit = maxPages ?? (trial ? book.pages.clamp(1, 40) : null);
+    final cacheKey = '${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
+
+    final mem = _memoryPages[cacheKey];
+    if (mem != null && mem.isNotEmpty) {
+      onProgress?.call(mem);
+      return mem;
+    }
+
+    final disk = await _readDiskCache(cacheKey);
+    if (disk != null && disk.isNotEmpty) {
+      _memoryPages[cacheKey] = disk;
+      onProgress?.call(disk);
+      return disk;
+    }
+
+    final existing = _inflight[cacheKey];
+    if (existing != null) return existing;
+
+    final future = _loadUncached(
+      book,
+      limit: limit,
+      cacheKey: cacheKey,
+      onProgress: onProgress,
+    );
+    _inflight[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      _inflight.remove(cacheKey);
+    }
+  }
+
+  /// Public helpers for unit tests / offline tooling.
+  static List<BookPage> pagesFromPlainText(
+    String text, {
+    required String title,
+    required String author,
+    int? limit,
+    int charsPerPage = charsPerPage,
+  }) {
+    return _paginatePlainText(
+      text,
+      title: title,
+      author: author,
+      limit: limit,
+      charsPerPage: charsPerPage,
+    );
+  }
+
+  /// Synchronously extract + paginate PDF bytes (no network).
+  static List<BookPage> pagesFromPdfBytes(
+    Uint8List bytes, {
+    required String title,
+    required String author,
+    int? limit,
+    int charsPerPage = charsPerPage,
+  }) {
+    return _extractPdfInIsolate(
+      _PdfExtractArgs(
+        bytes: bytes,
+        title: title,
+        author: author,
+        limit: limit,
+        charsPerPage: charsPerPage,
+      ),
+    );
+  }
+
+  static bool looksLikePdf(Uint8List bytes) => _looksLikePdf(bytes);
+
+  Future<List<BookPage>> _loadUncached(
+    Book book, {
+    required String cacheKey,
+    int? limit,
+    void Function(List<BookPage> pages)? onProgress,
+  }) async {
+    // 1) Prefer JSON text payloads (fast path — no PDF parse).
+    final jsonPages = await _tryFetchJsonPages(book, limit: limit);
+    if (jsonPages != null && jsonPages.isNotEmpty) {
+      _memoryPages[cacheKey] = jsonPages;
+      await _writeDiskCache(cacheKey, jsonPages);
+      onProgress?.call(jsonPages);
+      return jsonPages;
+    }
+
+    // 2) Download PDF bytes from API / URLs.
+    final bytes = await _downloadPdfBytes(book);
+    if (bytes == null || bytes.isEmpty || !_looksLikePdf(bytes)) {
+      final fallback = book.readerPages(maxPages: limit);
+      _memoryPages[cacheKey] = fallback;
+      onProgress?.call(fallback);
+      return fallback;
+    }
+
+    // Persist raw PDF for faster reopen.
+    await _writePdfBytes(book.id, bytes);
+
+    // 3) Extract text page-by-page; surface a warm batch ASAP.
+    final extracted = await _extractPdfPagesProgressive(
+      bytes,
+      title: book.title,
+      author: book.author,
+      limit: limit,
+      onProgress: (partial) {
+        _memoryPages[cacheKey] = partial;
+        onProgress?.call(partial);
+      },
+    );
+
+    if (extracted.isEmpty) {
+      final fallback = book.readerPages(maxPages: limit);
+      _memoryPages[cacheKey] = fallback;
+      onProgress?.call(fallback);
+      return fallback;
+    }
+
+    _memoryPages[cacheKey] = extracted;
+    await _writeDiskCache(cacheKey, extracted);
+    onProgress?.call(extracted);
+    return extracted;
+  }
+
+  Future<List<BookPage>?> _tryFetchJsonPages(Book book, {int? limit}) async {
+    final candidates = <String>[
+      if (book.readUrl != null) book.readUrl!,
+      ApiConstants.bookRead(book.id),
+    ];
+
+    for (final pathOrUrl in candidates) {
+      try {
+        final response = await _getFlexible(
+          pathOrUrl,
+          options: Options(
+            responseType: ResponseType.json,
+            receiveTimeout: const Duration(seconds: 45),
+          ),
+        );
+        final pages = _pagesFromJsonBody(response.data, book: book, limit: limit);
+        if (pages != null && pages.isNotEmpty) return pages;
+      } on ApiException {
+        continue;
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  Future<Uint8List?> _downloadPdfBytes(Book book) async {
+    // Local PDF cache first.
+    final cached = await _readPdfBytes(book.id);
+    if (cached != null && _looksLikePdf(cached)) return cached;
+
+    final candidates = <String>[
+      if (book.downloadUrl != null) book.downloadUrl!,
+      if (book.readUrl != null) book.readUrl!,
+      if (book.previewUrl != null) book.previewUrl!,
+      ApiConstants.bookDownload(book.id),
+      ApiConstants.bookPdf(book.id),
+      ApiConstants.bookRead(book.id),
+    ];
+
+    for (final pathOrUrl in candidates) {
+      try {
+        final response = await _getFlexible(
+          pathOrUrl,
+          options: Options(
+            responseType: ResponseType.bytes,
+            receiveTimeout: const Duration(seconds: 90),
+            headers: const {'Accept': 'application/pdf,*/*'},
+          ),
+        );
+        final data = response.data;
+        Uint8List? bytes;
+        if (data is Uint8List) {
+          bytes = data;
+        } else if (data is List<int>) {
+          bytes = Uint8List.fromList(data);
+        } else if (data is Map) {
+          // Some APIs wrap a URL or base64 PDF.
+          final nested = data['data'] is Map
+              ? Map<String, dynamic>.from(data['data'] as Map)
+              : Map<String, dynamic>.from(data);
+          final url = nested['url']?.toString() ??
+              nested['download_url']?.toString() ??
+              nested['pdf_url']?.toString() ??
+              nested['file_url']?.toString();
+          final b64 = nested['content']?.toString() ??
+              nested['pdf_base64']?.toString() ??
+              nested['data']?.toString();
+          if (url != null && url.isNotEmpty && url != 'null') {
+            bytes = await _downloadAbsoluteOrRelative(url);
+          } else if (b64 != null && b64.length > 64) {
+            try {
+              bytes = Uint8List.fromList(base64Decode(b64));
+            } catch (_) {}
+          }
+        }
+
+        if (bytes != null && _looksLikePdf(bytes)) return bytes;
+      } on ApiException {
+        continue;
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  Future<Response<dynamic>> _getFlexible(
+    String pathOrUrl, {
+    Options? options,
+  }) {
+    if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+      return _api.dio.get(pathOrUrl, options: options).then((r) {
+        final status = r.statusCode ?? 0;
+        if (status >= 400) {
+          throw ApiException(
+            message: 'Request failed ($status)',
+            statusCode: status,
+          );
+        }
+        return r;
+      });
+    }
+    return _api.get(pathOrUrl, options: options);
+  }
+
+  Future<Uint8List?> _downloadAbsoluteOrRelative(String url) async {
+    try {
+      final response = await _getFlexible(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 90),
+          headers: const {'Accept': 'application/pdf,*/*'},
+        ),
+      );
+      final data = response.data;
+      if (data is Uint8List) return data;
+      if (data is List<int>) return Uint8List.fromList(data);
+    } catch (_) {}
+    return null;
+  }
+
+  Future<List<BookPage>> _extractPdfPagesProgressive(
+    Uint8List bytes, {
+    required String title,
+    required String author,
+    int? limit,
+    void Function(List<BookPage> pages)? onProgress,
+  }) async {
+    // Heavy sync work off the UI isolate.
+    final all = await compute(
+      _extractPdfInIsolate,
+      _PdfExtractArgs(
+        bytes: bytes,
+        title: title,
+        author: author,
+        limit: limit,
+        charsPerPage: charsPerPage,
+      ),
+    );
+
+    if (all.isEmpty) return const [];
+
+    // Emit a warm subset first if the caller is listening.
+    if (onProgress != null && all.length > warmPages) {
+      onProgress(all.sublist(0, warmPages));
+      // Yield so UI can paint before full list lands.
+      await Future<void>.delayed(Duration.zero);
+    }
+    return all;
+  }
+
+  List<BookPage>? _pagesFromJsonBody(
+    dynamic body, {
+    required Book book,
+    int? limit,
+  }) {
+    if (body == null) return null;
+
+    Map<String, dynamic>? root;
+    if (body is Map) {
+      root = Map<String, dynamic>.from(body);
+      if (root['data'] is Map) {
+        root = Map<String, dynamic>.from(root['data'] as Map);
+      }
+    }
+
+    if (root != null) {
+      final pagesRaw = root['pages'] ?? root['chapters'] ?? root['content_pages'];
+      if (pagesRaw is List && pagesRaw.isNotEmpty) {
+        final pages = <BookPage>[];
+        for (var i = 0; i < pagesRaw.length; i++) {
+          if (limit != null && pages.length >= limit) break;
+          final item = pagesRaw[i];
+          if (item is Map) {
+            final m = Map<String, dynamic>.from(item);
+            final content = (m['content'] ?? m['text'] ?? m['body'] ?? '')
+                .toString()
+                .trim();
+            if (content.isEmpty) continue;
+            pages.add(
+              BookPage(
+                chapter: (m['chapter'] ?? m['title'] ?? 'Page ${i + 1}')
+                    .toString(),
+                content: content,
+              ),
+            );
+          } else if (item is String && item.trim().isNotEmpty) {
+            pages.add(BookPage(chapter: 'Page ${i + 1}', content: item.trim()));
+          }
+        }
+        if (pages.isNotEmpty) return pages;
+      }
+
+      final text = (root['text'] ?? root['content'] ?? root['body'])
+          ?.toString()
+          .trim();
+      if (text != null && text.isNotEmpty && !_looksLikePdfString(text)) {
+        return _paginatePlainText(
+          text,
+          title: book.title,
+          author: book.author,
+          limit: limit,
+        );
+      }
+    }
+
+    if (body is String && body.trim().isNotEmpty && !_looksLikePdfString(body)) {
+      return _paginatePlainText(
+        body.trim(),
+        title: book.title,
+        author: book.author,
+        limit: limit,
+      );
+    }
+    return null;
+  }
+
+  static List<BookPage> _paginatePlainText(
+    String text, {
+    required String title,
+    required String author,
+    int? limit,
+    int charsPerPage = charsPerPage,
+  }) {
+    final cleaned = text.replaceAll(RegExp(r'\r\n?'), '\n').trim();
+    if (cleaned.isEmpty) return const [];
+
+    final chunks = <String>[];
+    var i = 0;
+    while (i < cleaned.length) {
+      var end = (i + charsPerPage).clamp(0, cleaned.length);
+      if (end < cleaned.length) {
+        final soft = cleaned.lastIndexOf(RegExp(r'[\s\n]'), end);
+        if (soft > i + (charsPerPage ~/ 3)) end = soft;
+      }
+      chunks.add(cleaned.substring(i, end).trim());
+      i = end;
+      while (i < cleaned.length &&
+          (cleaned[i] == ' ' || cleaned[i] == '\n')) {
+        i++;
+      }
+    }
+
+    final count = limit == null
+        ? chunks.length
+        : chunks.length.clamp(0, limit.clamp(1, 500));
+    return [
+      for (var p = 0; p < count; p++)
+        BookPage(
+          chapter: 'Page ${p + 1}',
+          content: p == 0
+              ? '$title\n\nby $author\n\n${chunks[p]}'
+              : chunks[p],
+        ),
+    ];
+  }
+
+  static bool _looksLikePdf(Uint8List bytes) {
+    if (bytes.length < 5) return false;
+    return bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46; // %PDF
+  }
+
+  static bool _looksLikePdfString(String s) =>
+      s.startsWith('%PDF') || s.startsWith('JVBERi0'); // base64 %PDF
+
+  Future<Directory?> _cacheDir() async {
+    if (kIsWeb) return null;
+    try {
+      final root = await getApplicationSupportDirectory();
+      final dir = Directory('${root.path}/book_content');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      return dir;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<File?> _pagesCacheFile(String cacheKey) async {
+    final dir = await _cacheDir();
+    if (dir == null) return null;
+    final safe = cacheKey.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return File('${dir.path}/pages_$safe.json');
+  }
+
+  Future<File?> _pdfCacheFile(String bookId) async {
+    final dir = await _cacheDir();
+    if (dir == null) return null;
+    final safe = bookId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return File('${dir.path}/pdf_$safe.pdf');
+  }
+
+  Future<List<BookPage>?> _readDiskCache(String cacheKey) async {
+    try {
+      final file = await _pagesCacheFile(cacheKey);
+      if (file == null || !await file.exists()) return null;
+      final raw = await file.readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      return [
+        for (final item in decoded)
+          if (item is Map)
+            BookPage(
+              chapter: item['chapter']?.toString() ?? 'Page',
+              content: item['content']?.toString() ?? '',
+            ),
+      ].where((p) => p.content.trim().isNotEmpty).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeDiskCache(String cacheKey, List<BookPage> pages) async {
+    try {
+      final file = await _pagesCacheFile(cacheKey);
+      if (file == null) return;
+      final payload = [
+        for (final p in pages)
+          {'chapter': p.chapter, 'content': p.content},
+      ];
+      await file.writeAsString(jsonEncode(payload), flush: true);
+    } catch (_) {}
+  }
+
+  Future<Uint8List?> _readPdfBytes(String bookId) async {
+    try {
+      final file = await _pdfCacheFile(bookId);
+      if (file == null || !await file.exists()) return null;
+      return await file.readAsBytes();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writePdfBytes(String bookId, Uint8List bytes) async {
+    try {
+      final file = await _pdfCacheFile(bookId);
+      if (file == null) return;
+      await file.writeAsBytes(bytes, flush: true);
+    } catch (_) {}
+  }
+}
+
+class _PdfExtractArgs {
+  const _PdfExtractArgs({
+    required this.bytes,
+    required this.title,
+    required this.author,
+    required this.charsPerPage,
+    this.limit,
+  });
+
+  final Uint8List bytes;
+  final String title;
+  final String author;
+  final int charsPerPage;
+  final int? limit;
+}
+
+/// Runs inside [compute] isolate — must be a top-level/static function.
+List<BookPage> _extractPdfInIsolate(_PdfExtractArgs args) {
+  PdfDocument? document;
+  try {
+    document = PdfDocument(inputBytes: args.bytes);
+    final pageCount = document.pages.count;
+    if (pageCount <= 0) return const [];
+
+    final maxPdfPages = args.limit == null
+        ? pageCount
+        : pageCount.clamp(1, args.limit!);
+
+    final buffer = StringBuffer();
+    final extractor = PdfTextExtractor(document);
+
+    for (var i = 0; i < maxPdfPages; i++) {
+      final pageText = extractor
+          .extractText(startPageIndex: i, endPageIndex: i)
+          .trim();
+      if (pageText.isEmpty) continue;
+      if (buffer.isNotEmpty) buffer.writeln('\n\n');
+      buffer.writeln(pageText);
+    }
+
+    final full = buffer.toString().trim();
+    if (full.isEmpty) return const [];
+
+    return BookContentService._paginatePlainText(
+      full,
+      title: args.title,
+      author: args.author,
+      limit: args.limit,
+      charsPerPage: args.charsPerPage,
+    );
+  } catch (_) {
+    return const [];
+  } finally {
+    document?.dispose();
+  }
+}

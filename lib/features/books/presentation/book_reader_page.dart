@@ -6,6 +6,7 @@ import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
+import 'package:elibra_app/data/api/book_content_service.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
@@ -31,6 +32,8 @@ class _BookReaderPageState extends State<BookReaderPage> {
   int _index = 0;
   bool _chromeVisible = true;
   bool _loading = true;
+  bool _converting = false;
+  String? _loadError;
   double _fontScale = 1.0;
 
   @override
@@ -44,22 +47,75 @@ class _BookReaderPageState extends State<BookReaderPage> {
     await CatalogStore.instance.load();
     final book =
         await CatalogStore.instance.ensureBook(widget.bookId, force: true);
-    final unlocked = LibraryStore.instance.canRead(widget.bookId, book: book);
-    final maxPages = unlocked || !widget.trial ? null : book?.pages;
-    final pages = book?.readerPages(maxPages: maxPages) ?? const <BookPage>[];
-    final saved = LibraryStore.instance.pageFor(widget.bookId);
-    final initial = pages.isEmpty ? 0 : saved.clamp(0, pages.length - 1);
     if (!mounted) return;
+
     setState(() {
       _book = book;
-      _pages = pages;
-      _index = initial;
+      _loading = true;
+      _loadError = null;
+      _converting = book?.hasPdf == true ||
+          book?.readUrl != null ||
+          book?.downloadUrl != null;
+    });
+
+    if (book == null) {
+      setState(() => _loading = false);
+      return;
+    }
+
+    final unlocked = LibraryStore.instance.canRead(widget.bookId, book: book);
+    final maxPages = unlocked || !widget.trial ? null : book.pages;
+
+    // Instant placeholder so chrome can render while PDF converts.
+    final placeholder = book.readerPages(maxPages: maxPages?.clamp(1, 2));
+    setState(() {
+      _pages = placeholder;
       _loading = false;
     });
-    if (_pageController.hasClients) {
-      _pageController.jumpToPage(initial);
+
+    try {
+      final pages = await BookContentService.instance.loadPages(
+        book,
+        maxPages: maxPages,
+        trial: widget.trial,
+        onProgress: (partial) {
+          if (!mounted || partial.isEmpty) return;
+          final saved = LibraryStore.instance.pageFor(widget.bookId);
+          final idx = saved.clamp(0, partial.length - 1);
+          setState(() {
+            _pages = partial;
+            _index = idx;
+            _converting = false;
+          });
+          if (_pageController.hasClients) {
+            _pageController.jumpToPage(idx);
+          }
+        },
+      );
+
+      if (!mounted) return;
+      final saved = LibraryStore.instance.pageFor(widget.bookId);
+      final initial = pages.isEmpty ? 0 : saved.clamp(0, pages.length - 1);
+      setState(() {
+        _pages = pages;
+        _index = initial;
+        _converting = false;
+        _loadError = pages.isEmpty ? 'No readable content found' : null;
+      });
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(initial);
+      }
+      LibraryStore.instance.saveProgress(widget.bookId, initial);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _converting = false;
+        _loadError = 'Could not load book content';
+        if (_pages.isEmpty) {
+          _pages = book.readerPages(maxPages: maxPages);
+        }
+      });
     }
-    LibraryStore.instance.saveProgress(widget.bookId, initial);
   }
 
   @override
@@ -208,9 +264,17 @@ class _BookReaderPageState extends State<BookReaderPage> {
             Positioned.fill(
               child: PageView.builder(
                 controller: _pageController,
-                itemCount: _pages.length,
+                itemCount: math.max(_pages.length, 1),
                 onPageChanged: _onPageChanged,
                 itemBuilder: (context, index) {
+                  if (_pages.isEmpty) {
+                    return Center(
+                      child: CircularProgressIndicator(
+                        color: p.brand600,
+                        strokeWidth: 2,
+                      ),
+                    );
+                  }
                   return AnimatedBuilder(
                     animation: _pageController,
                     builder: (context, child) {
@@ -303,9 +367,14 @@ class _BookReaderPageState extends State<BookReaderPage> {
                                         ),
                                       ),
                                       Text(
-                                        _pages[_index].chapter,
+                                        _converting
+                                            ? 'Converting PDF to text…'
+                                            : (_loadError ??
+                                                _pages[_index].chapter),
                                         style: TextStyle(
-                                          color: p.textMuted,
+                                          color: _converting
+                                              ? p.brand600
+                                              : p.textMuted,
                                           fontSize: 11,
                                         ),
                                       ),

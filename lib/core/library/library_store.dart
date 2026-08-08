@@ -182,6 +182,24 @@ class LibraryStore extends ChangeNotifier {
     await prefs.setStringList(_ownedKey, _ownedBookIds.toList());
   }
 
+  /// Clears in-memory + prefs state for unit tests.
+  @visibleForTesting
+  Future<void> debugResetForTest() async {
+    _ownedBookIds.clear();
+    _progress.clear();
+    _lastReadAt.clear();
+    _subscribed = false;
+    _loaded = false;
+    _syncing = false;
+    _syncError = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_ownedKey);
+    await prefs.remove(_subscribedKey);
+    await prefs.remove(_progressKey);
+    await prefs.remove(_lastReadKey);
+    notifyListeners();
+  }
+
   Map<String, int> _decodeIntMap(String? raw) {
     if (raw == null || raw.isEmpty) return {};
     try {

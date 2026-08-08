@@ -31,6 +31,9 @@ class ApiConstants {
   static String bookComments(String id) => '$books/$id/comments';
   static String bookLike(String id) => '$books/$id/like';
   static String bookProgress(String id) => '$books/$id/progress';
+  static String bookRead(String id) => '$books/$id/read';
+  static String bookDownload(String id) => '$books/$id/download';
+  static String bookPdf(String id) => '$books/$id/pdf';
 
   /// Allowed FE role names / slugs (case-insensitive).
   static const userRoleNames = {'user', 'users', 'reader', 'member'};
