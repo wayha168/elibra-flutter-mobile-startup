@@ -1,9 +1,16 @@
 import 'dart:convert';
 
+import 'package:elibra_app/core/auth/token_store.dart';
+import 'package:elibra_app/core/network/api_exception.dart';
+import 'package:elibra_app/data/api/resource_api.dart';
+import 'package:elibra_app/data/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Local unlock state + reading progress (mock commerce / resume).
+/// Owned books + reading progress.
+///
+/// Ownership comes from the API (`has_full_access`, `/library`, buy/subscribe).
+/// Progress is cached locally and best-effort synced to the backend.
 class LibraryStore extends ChangeNotifier {
   LibraryStore._();
   static final LibraryStore instance = LibraryStore._();
@@ -18,13 +25,22 @@ class LibraryStore extends ChangeNotifier {
   final Map<String, int> _lastReadAt = {};
   bool _subscribed = false;
   bool _loaded = false;
+  bool _syncing = false;
+  String? _syncError;
 
   bool get isLoaded => _loaded;
   bool get isSubscribed => _subscribed;
+  bool get isSyncing => _syncing;
+  String? get syncError => _syncError;
 
   Set<String> get ownedBookIds => Set.unmodifiable(_ownedBookIds);
 
-  bool canRead(String bookId) => _subscribed || _ownedBookIds.contains(bookId);
+  bool canRead(String bookId, {Book? book}) {
+    if (_subscribed) return true;
+    if (_ownedBookIds.contains(bookId)) return true;
+    if (book != null && (book.hasFullAccess || book.isFree)) return true;
+    return false;
+  }
 
   bool owns(String bookId) => _ownedBookIds.contains(bookId);
 
@@ -57,13 +73,77 @@ class LibraryStore extends ChangeNotifier {
       ..addAll(_decodeIntMap(prefs.getString(_lastReadKey)));
     _loaded = true;
     notifyListeners();
+
+    if (TokenStore.instance.hasToken) {
+      // Ignore errors on cold start — UI can pull-to-refresh.
+      // ignore: unawaited_futures
+      syncFromApi();
+    }
   }
 
-  Future<void> buyBook(String bookId) async {
-    _ownedBookIds.add(bookId);
+  /// Pull owned titles + access flags from the backend.
+  Future<void> syncFromApi() async {
+    if (!TokenStore.instance.hasToken) return;
+    if (_syncing) return;
+
+    _syncing = true;
+    _syncError = null;
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_ownedKey, _ownedBookIds.toList());
+
+    try {
+      final library = await LibraryApi.instance.fetchLibrary();
+      final ids = library
+          .where((b) => b.hasFullAccess || b.isFree)
+          .map((b) => b.id)
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      _ownedBookIds
+        ..clear()
+        ..addAll(ids);
+      await _persistOwned();
+    } on ApiException catch (e) {
+      _syncError = e.message;
+    } catch (e) {
+      _syncError = e.toString();
+    } finally {
+      _syncing = false;
+      notifyListeners();
+    }
+  }
+
+  /// Merge access flags from a freshly loaded catalog list.
+  Future<void> mergeAccessFromBooks(Iterable<Book> books) async {
+    var changed = false;
+    for (final book in books) {
+      if ((book.hasFullAccess || book.isFree) &&
+          !_ownedBookIds.contains(book.id) &&
+          book.id.isNotEmpty) {
+        _ownedBookIds.add(book.id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _persistOwned();
+      notifyListeners();
+    }
+  }
+
+  Future<Book?> buyBook(String bookId) async {
+    final updated = await BooksApi.instance.buyBook(bookId);
+    _ownedBookIds.add(bookId);
+    if (updated != null && updated.id.isNotEmpty) {
+      _ownedBookIds.add(updated.id);
+    }
+    await _persistOwned();
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> markOwned(String bookId) async {
+    if (bookId.isEmpty || _ownedBookIds.contains(bookId)) return;
+    _ownedBookIds.add(bookId);
+    await _persistOwned();
+    notifyListeners();
   }
 
   Future<void> setSubscribed(bool value) async {
@@ -73,9 +153,15 @@ class LibraryStore extends ChangeNotifier {
     await prefs.setBool(_subscribedKey, value);
   }
 
-  Future<void> subscribe() => setSubscribed(true);
+  Future<void> subscribe() async {
+    await LibraryApi.instance.subscribe();
+    await setSubscribed(true);
+  }
 
-  Future<void> unsubscribe() => setSubscribed(false);
+  Future<void> unsubscribe() async {
+    await LibraryApi.instance.unsubscribe();
+    await setSubscribed(false);
+  }
 
   /// Persist page (0-based) and mark as recently read.
   Future<void> saveProgress(String bookId, int pageIndex) async {
@@ -86,6 +172,14 @@ class LibraryStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_progressKey, jsonEncode(_progress));
     await prefs.setString(_lastReadKey, jsonEncode(_lastReadAt));
+    // Best-effort server sync (optional endpoint).
+    // ignore: unawaited_futures
+    BooksApi.instance.saveProgress(bookId, safe);
+  }
+
+  Future<void> _persistOwned() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_ownedKey, _ownedBookIds.toList());
   }
 
   Map<String, int> _decodeIntMap(String? raw) {

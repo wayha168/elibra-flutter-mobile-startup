@@ -15,11 +15,25 @@ class Book {
     required this.subscribePrice,
     this.tone = 0,
     this.likesCount = 0,
+    this.commentsCount = 0,
     this.hasPdf = false,
+    this.hasFullAccess = false,
     this.canPreview = false,
     this.onSale = false,
+    this.paymentRequired = true,
+    this.freeTrialAvailable = false,
+    this.onTrial = false,
+    this.trialExpired = false,
+    this.userHasLiked = false,
+    this.originalPrice,
+    this.discountPercent,
     this.imageId,
     this.coverUrl,
+    this.buyUrl,
+    this.previewUrl,
+    this.downloadUrl,
+    this.readUrl,
+    this.requestAccessUrl,
   });
 
   final String id;
@@ -35,14 +49,31 @@ class Book {
   final double subscribePrice;
   final int tone;
   final int likesCount;
+  final int commentsCount;
   final bool hasPdf;
+  final bool hasFullAccess;
   final bool canPreview;
   final bool onSale;
+  final bool paymentRequired;
+  final bool freeTrialAvailable;
+  final bool onTrial;
+  final bool trialExpired;
+  final bool userHasLiked;
+  final double? originalPrice;
+  final double? discountPercent;
   final String? imageId;
   final String? coverUrl;
+  final String? buyUrl;
+  final String? previewUrl;
+  final String? downloadUrl;
+  final String? readUrl;
+  final String? requestAccessUrl;
 
-  String get priceLabel => '\$${price.toStringAsFixed(2)}';
+  String get priceLabel =>
+      price <= 0 ? 'Free' : '\$${price.toStringAsFixed(2)}';
   String get subscribeLabel => '\$${subscribePrice.toStringAsFixed(2)}/mo';
+
+  bool get isFree => price <= 0 || !paymentRequired;
 
   /// Prefer explicit cover URL, else resolve from [imageId].
   String? get resolvedCoverUrl {
@@ -50,7 +81,8 @@ class Book {
       final u = coverUrl!;
       if (u.startsWith('http://') || u.startsWith('https://')) return u;
       if (u.startsWith('/')) {
-        final origin = ApiConstants.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
+        final origin =
+            ApiConstants.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
         return '$origin$u';
       }
       return '${ApiConstants.baseUrl}$u';
@@ -62,6 +94,16 @@ class Book {
     String? author,
     String? authorId,
     int? tone,
+    bool? hasFullAccess,
+    bool? canPreview,
+    bool? onTrial,
+    bool? userHasLiked,
+    int? likesCount,
+    int? commentsCount,
+    String? buyUrl,
+    String? previewUrl,
+    String? downloadUrl,
+    String? readUrl,
   }) {
     return Book(
       id: id,
@@ -76,12 +118,26 @@ class Book {
       price: price,
       subscribePrice: subscribePrice,
       tone: tone ?? this.tone,
-      likesCount: likesCount,
+      likesCount: likesCount ?? this.likesCount,
+      commentsCount: commentsCount ?? this.commentsCount,
       hasPdf: hasPdf,
-      canPreview: canPreview,
+      hasFullAccess: hasFullAccess ?? this.hasFullAccess,
+      canPreview: canPreview ?? this.canPreview,
       onSale: onSale,
+      paymentRequired: paymentRequired,
+      freeTrialAvailable: freeTrialAvailable,
+      onTrial: onTrial ?? this.onTrial,
+      trialExpired: trialExpired,
+      userHasLiked: userHasLiked ?? this.userHasLiked,
+      originalPrice: originalPrice,
+      discountPercent: discountPercent,
       imageId: imageId,
       coverUrl: coverUrl,
+      buyUrl: buyUrl ?? this.buyUrl,
+      previewUrl: previewUrl ?? this.previewUrl,
+      downloadUrl: downloadUrl ?? this.downloadUrl,
+      readUrl: readUrl ?? this.readUrl,
+      requestAccessUrl: requestAccessUrl,
     );
   }
 
@@ -108,6 +164,7 @@ class Book {
 
     final price = _toDouble(json['effective_price'] ?? json['price']);
     final likes = _toInt(json['likes_count']);
+    final comments = _toInt(json['comments_count']);
     final trialPages = _toInt(json['trial_pages'], fallback: 15);
 
     final imageId = json['image_id']?.toString();
@@ -120,6 +177,8 @@ class Book {
           image['path']?.toString() ??
           image['src']?.toString();
     }
+
+    final discount = json['discount_percent'];
 
     return Book(
       id: json['id']?.toString() ?? '',
@@ -135,16 +194,35 @@ class Book {
       subscribePrice: price > 0 ? (price / 2).clamp(2.99, price) : 4.99,
       tone: tone,
       likesCount: likes,
+      commentsCount: comments,
       hasPdf: json['has_pdf'] == true,
-      canPreview: json['can_preview'] == true,
+      hasFullAccess: json['has_full_access'] == true,
+      canPreview: json['can_preview'] == true ||
+          json['free_trial_available'] == true,
       onSale: json['on_sale'] == true,
+      paymentRequired: json['payment_required'] != false,
+      freeTrialAvailable: json['free_trial_available'] == true,
+      onTrial: json['on_trial'] == true,
+      trialExpired: json['trial_expired'] == true,
+      userHasLiked: json['user_has_liked'] == true,
+      originalPrice: json['original_price'] != null
+          ? _toDouble(json['original_price'])
+          : null,
+      discountPercent: discount is num
+          ? discount.toDouble()
+          : double.tryParse('$discount'),
       imageId: imageId,
       coverUrl: coverUrl,
+      buyUrl: _nullableUrl(json['buy_url']),
+      previewUrl: _nullableUrl(json['preview_url']),
+      downloadUrl: _nullableUrl(json['download_url']),
+      readUrl: _nullableUrl(json['read_url']),
+      requestAccessUrl: _nullableUrl(json['request_access_url']),
     );
   }
 
   /// Placeholder reader pages until a content/PDF endpoint is wired.
-  List<BookPage> readerPages() {
+  List<BookPage> readerPages({int? maxPages}) {
     final chunks = <String>[];
     final text = description.trim().isEmpty
         ? 'No preview text is available for this title yet.'
@@ -157,15 +235,13 @@ class Book {
     }
     if (chunks.isEmpty) chunks.add(text);
 
-    final count = pages.clamp(1, 40);
+    final count = (maxPages ?? pages).clamp(1, 40);
     return List.generate(count, (i) {
       final chapter = 'Chapter ${(i ~/ 2) + 1}';
       final body = chunks[i % chunks.length];
       return BookPage(
         chapter: chapter,
-        content: i == 0
-            ? '$title\n\nby $author\n\n$body'
-            : body,
+        content: i == 0 ? '$title\n\nby $author\n\n$body' : body,
       );
     });
   }
@@ -223,9 +299,7 @@ class Author {
       genre: json['genre']?.toString() ??
           json['category']?.toString() ??
           'Author',
-      bio: json['bio']?.toString() ??
-          json['description']?.toString() ??
-          '',
+      bio: json['bio']?.toString() ?? json['description']?.toString() ?? '',
     );
   }
 }
@@ -244,6 +318,34 @@ class Comment {
   final String userName;
   final String body;
   final String timeAgo;
+
+  factory Comment.fromJson(Map<String, dynamic> json, {String? bookId}) {
+    final user = json['user'];
+    String userName = 'Reader';
+    if (user is Map) {
+      userName = user['name']?.toString() ??
+          user['email']?.toString() ??
+          userName;
+    } else if (json['user_name'] != null) {
+      userName = json['user_name'].toString();
+    } else if (json['name'] != null) {
+      userName = json['name'].toString();
+    }
+
+    final created = json['created_at']?.toString() ??
+        json['time_ago']?.toString() ??
+        '';
+
+    return Comment(
+      id: json['id']?.toString() ??
+          'c-${DateTime.now().millisecondsSinceEpoch}',
+      bookId: bookId ?? json['book_id']?.toString() ?? '',
+      userName: userName,
+      body: (json['body'] ?? json['comment'] ?? json['content'] ?? '')
+          .toString(),
+      timeAgo: _relativeTime(created),
+    );
+  }
 }
 
 class BookPage {
@@ -254,6 +356,26 @@ class BookPage {
 
   final String chapter;
   final String content;
+}
+
+String? _nullableUrl(dynamic value) {
+  if (value == null) return null;
+  final s = value.toString().trim();
+  if (s.isEmpty || s == 'null') return null;
+  return s;
+}
+
+String _relativeTime(String raw) {
+  if (raw.isEmpty) return 'Just now';
+  if (!raw.contains('T') && !raw.contains('-')) return raw;
+  final dt = DateTime.tryParse(raw);
+  if (dt == null) return raw;
+  final diff = DateTime.now().toUtc().difference(dt.toUtc());
+  if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays < 7) return '${diff.inDays}d ago';
+  return '${dt.day}/${dt.month}/${dt.year}';
 }
 
 double _toDouble(dynamic value, {double fallback = 0}) {

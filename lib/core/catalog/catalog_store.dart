@@ -1,3 +1,4 @@
+import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/data/api/images_api.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
 import 'package:elibra_app/data/models/models.dart';
@@ -30,6 +31,17 @@ class CatalogStore extends ChangeNotifier {
   List<Book> booksForCategory(String category) {
     if (category == 'All' || category.isEmpty) return _books;
     return _books.where((b) => b.category == category).toList();
+  }
+
+  List<Book> searchLocal(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return _books;
+    return _books.where((b) {
+      return b.title.toLowerCase().contains(q) ||
+          b.author.toLowerCase().contains(q) ||
+          b.category.toLowerCase().contains(q) ||
+          b.description.toLowerCase().contains(q);
+    }).toList();
   }
 
   Book? bookById(String id) {
@@ -79,6 +91,7 @@ class CatalogStore extends ChangeNotifier {
       _categories = cats.where((c) => c.name.isNotEmpty).toList();
       _authors = authors;
       _loaded = true;
+      await LibraryStore.instance.mergeAccessFromBooks(books);
     } catch (e) {
       _error = e.toString();
     } finally {
@@ -87,9 +100,11 @@ class CatalogStore extends ChangeNotifier {
     }
   }
 
-  Future<Book?> ensureBook(String id) async {
-    final cached = bookById(id);
-    if (cached != null) return cached;
+  Future<Book?> ensureBook(String id, {bool force = false}) async {
+    if (!force) {
+      final cached = bookById(id);
+      if (cached != null) return cached;
+    }
 
     try {
       final book = await BooksApi.instance.fetchBook(id);
@@ -98,15 +113,37 @@ class CatalogStore extends ChangeNotifier {
       final enriched = author == null || book.author != 'Unknown author'
           ? book
           : book.copyWith(author: author.name);
-      _books = [..._books, enriched];
+      final idx = _books.indexWhere((b) => b.id == id);
+      if (idx >= 0) {
+        final next = [..._books];
+        next[idx] = enriched;
+        _books = next;
+      } else {
+        _books = [..._books, enriched];
+      }
       if (enriched.imageId != null) {
         ImagesApi.instance.resolveUrl(enriched.imageId);
+      }
+      if (enriched.hasFullAccess || enriched.isFree) {
+        await LibraryStore.instance.markOwned(enriched.id);
       }
       notifyListeners();
       return enriched;
     } catch (_) {
-      return null;
+      return bookById(id);
     }
+  }
+
+  void upsertBook(Book book) {
+    final idx = _books.indexWhere((b) => b.id == book.id);
+    if (idx >= 0) {
+      final next = [..._books];
+      next[idx] = book;
+      _books = next;
+    } else {
+      _books = [..._books, book];
+    }
+    notifyListeners();
   }
 
   Book _withAuthor(Book book, Map<String, Author> authors, {required int tone}) {

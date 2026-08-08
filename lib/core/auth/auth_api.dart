@@ -332,6 +332,8 @@ class AuthApi extends ChangeNotifier {
     await _tokens.save(token);
     await _persistUser(user);
     await LibraryStore.instance.setSubscribed(user.userSubscribe);
+    // ignore: unawaited_futures
+    LibraryStore.instance.syncFromApi();
 
     return AuthResult(token: token, user: user, message: message);
   }
@@ -360,6 +362,8 @@ class AuthApi extends ChangeNotifier {
       }
       await _persistUser(user);
       await LibraryStore.instance.setSubscribed(user.userSubscribe);
+      // ignore: unawaited_futures
+      LibraryStore.instance.syncFromApi();
       return user;
     } finally {
       _refreshing = false;

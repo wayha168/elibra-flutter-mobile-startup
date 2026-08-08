@@ -42,8 +42,11 @@ class _BookReaderPageState extends State<BookReaderPage> {
 
   Future<void> _load() async {
     await CatalogStore.instance.load();
-    final book = await CatalogStore.instance.ensureBook(widget.bookId);
-    final pages = book?.readerPages() ?? const <BookPage>[];
+    final book =
+        await CatalogStore.instance.ensureBook(widget.bookId, force: true);
+    final unlocked = LibraryStore.instance.canRead(widget.bookId, book: book);
+    final maxPages = unlocked || !widget.trial ? null : book?.pages;
+    final pages = book?.readerPages(maxPages: maxPages) ?? const <BookPage>[];
     final saved = LibraryStore.instance.pageFor(widget.bookId);
     final initial = pages.isEmpty ? 0 : saved.clamp(0, pages.length - 1);
     if (!mounted) return;
@@ -86,7 +89,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final book = _book;
-    final owned = LibraryStore.instance.canRead(widget.bookId);
+    final owned = LibraryStore.instance.canRead(widget.bookId, book: book);
     final loggedIn = AuthApi.instance.isLoggedIn;
     final unlocked = owned || (widget.trial && loggedIn);
 

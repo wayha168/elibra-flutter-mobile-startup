@@ -16,12 +16,21 @@ class ApiConstants {
   static const authors = 'authors';
   static const categories = 'categories';
   static const images = 'images';
+  static const library = 'library';
+  static const subscribe = 'subscribe';
+  static const unsubscribe = 'unsubscribe';
 
   /// Absolute URL for a stored image id (Bearer auth may be required).
   static String? imageUrl(String? imageId) {
     if (imageId == null || imageId.isEmpty) return null;
     return '$baseUrl$images/$imageId';
   }
+
+  static String bookBuy(String id) => '$books/$id/buy';
+  static String bookPreview(String id) => '$books/$id/preview';
+  static String bookComments(String id) => '$books/$id/comments';
+  static String bookLike(String id) => '$books/$id/like';
+  static String bookProgress(String id) => '$books/$id/progress';
 
   /// Allowed FE role names / slugs (case-insensitive).
   static const userRoleNames = {'user', 'users', 'reader', 'member'};

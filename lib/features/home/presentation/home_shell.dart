@@ -75,6 +75,7 @@ class _LibraryTabState extends State<_LibraryTab> {
     _library.addListener(_refresh);
     _catalog.addListener(_refresh);
     _catalog.load();
+    _library.syncFromApi();
   }
 
   @override
@@ -105,15 +106,25 @@ class _LibraryTabState extends State<_LibraryTab> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final owned =
-        _catalog.books.where((b) => _library.canRead(b.id)).toList();
-    final continueIds = _library.recentlyReadIds
-        .where((id) => _library.canRead(id))
+    final owned = _catalog.books
+        .where((b) => _library.canRead(b.id, book: b))
         .toList();
+    final continueIds = _library.recentlyReadIds.where((id) {
+      final book = _catalog.bookById(id);
+      return _library.canRead(id, book: book);
+    }).toList();
 
     return SafeArea(
-      child: CustomScrollView(
-        slivers: [
+      child: RefreshIndicator(
+        onRefresh: () async {
+          await Future.wait([
+            _catalog.load(force: true),
+            _library.syncFromApi(),
+          ]);
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
           SoftToBox(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
@@ -135,6 +146,14 @@ class _LibraryTabState extends State<_LibraryTab> {
                         : 'Books you bought or unlocked with a subscription',
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                   ),
+                  if (_library.isSyncing)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Syncing with library…',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -185,6 +204,7 @@ class _LibraryTabState extends State<_LibraryTab> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

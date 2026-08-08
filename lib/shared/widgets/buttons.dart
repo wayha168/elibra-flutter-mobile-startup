@@ -8,16 +8,19 @@ class AppButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.variant = AppButtonVariant.primary,
+    this.loading = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final AppButtonVariant variant;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final isPrimary = variant == AppButtonVariant.primary;
+    final enabled = onPressed != null && !loading;
 
     return SizedBox(
       height: 52,
@@ -50,16 +53,25 @@ class AppButton extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.md),
-            onTap: onPressed,
+            onTap: enabled ? onPressed : null,
             child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: isPrimary ? Colors.white : p.brand600,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
-                ),
-              ),
+              child: loading
+                  ? SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: isPrimary ? Colors.white : p.brand600,
+                      ),
+                    )
+                  : Text(
+                      label,
+                      style: TextStyle(
+                        color: isPrimary ? Colors.white : p.brand600,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
             ),
           ),
         ),

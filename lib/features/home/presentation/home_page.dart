@@ -74,7 +74,7 @@ class _HomePageState extends State<HomePage> {
     Book? continueBook;
     for (final id in _library.recentlyReadIds) {
       final book = _catalog.bookById(id);
-      if (book != null && _library.canRead(book.id)) {
+      if (book != null && _library.canRead(book.id, book: book)) {
         continueBook = book;
         break;
       }
@@ -150,10 +150,13 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            const SoftToBox(
+            SoftToBox(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: SearchFieldButton(),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: SearchFieldButton(
+                  onTap: () =>
+                      Navigator.of(context).pushNamed(AppRoutes.search),
+                ),
               ),
             ),
             if (_catalog.loading && !_catalog.loaded)

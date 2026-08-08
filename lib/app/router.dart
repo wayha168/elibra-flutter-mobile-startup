@@ -4,6 +4,7 @@ import 'package:elibra_app/features/auth/presentation/register_page.dart';
 import 'package:elibra_app/features/books/presentation/book_detail_page.dart';
 import 'package:elibra_app/features/books/presentation/book_reader_page.dart';
 import 'package:elibra_app/features/books/presentation/books_list_page.dart';
+import 'package:elibra_app/features/books/presentation/search_page.dart';
 import 'package:elibra_app/features/home/presentation/home_shell.dart';
 import 'package:elibra_app/features/profile/presentation/profile_detail_page.dart';
 
@@ -12,6 +13,7 @@ class AppRoutes {
   static const register = '/register';
   static const home = '/home';
   static const books = '/books';
+  static const search = '/search';
   static const bookDetail = '/book-detail';
   static const bookReader = '/book-reader';
   static const profileDetail = '/profile-detail';
@@ -39,6 +41,11 @@ class AppRouter {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => const BooksListPage(),
+        );
+      case AppRoutes.search:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const SearchPage(),
         );
       case AppRoutes.bookDetail:
         final bookId = settings.arguments as String? ?? '';

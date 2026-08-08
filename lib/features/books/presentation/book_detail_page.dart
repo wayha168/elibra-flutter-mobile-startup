@@ -4,7 +4,9 @@ import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
 import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
+import 'package:elibra_app/data/api/resource_api.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/app_toast.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
@@ -27,6 +29,10 @@ class _BookDetailPageState extends State<BookDetailPage> {
   final _catalog = CatalogStore.instance;
   Book? _book;
   bool _loading = true;
+  bool _buying = false;
+  bool _subscribing = false;
+  bool _postingComment = false;
+  bool _loadingComments = false;
 
   @override
   void initState() {
@@ -47,12 +53,30 @@ class _BookDetailPageState extends State<BookDetailPage> {
 
   Future<void> _loadBook() async {
     await _catalog.load();
-    final book = await _catalog.ensureBook(widget.bookId);
+    final book = await _catalog.ensureBook(widget.bookId, force: true);
     if (!mounted) return;
     setState(() {
       _book = book;
       _loading = false;
     });
+    _loadComments();
+  }
+
+  Future<void> _loadComments() async {
+    setState(() => _loadingComments = true);
+    try {
+      final comments = await BooksApi.instance.fetchComments(widget.bookId);
+      if (!mounted) return;
+      setState(() {
+        _comments
+          ..clear()
+          ..addAll(comments);
+      });
+    } on ApiException {
+      // Comments endpoint may be unavailable — keep empty.
+    } finally {
+      if (mounted) setState(() => _loadingComments = false);
+    }
   }
 
   void _onChanged() {
@@ -62,23 +86,29 @@ class _BookDetailPageState extends State<BookDetailPage> {
     });
   }
 
-  void _postComment() {
+  Future<void> _postComment() async {
     if (!_requireAuth()) return;
     final text = _commentController.text.trim();
-    if (text.isEmpty) return;
-    setState(() {
-      _comments.insert(
-        0,
-        Comment(
-          id: 'local-${DateTime.now().millisecondsSinceEpoch}',
-          bookId: widget.bookId,
-          userName: 'You',
-          body: text,
-          timeAgo: 'Just now',
-        ),
-      );
-      _commentController.clear();
-    });
+    if (text.isEmpty || _postingComment) return;
+
+    setState(() => _postingComment = true);
+    try {
+      final comment = await BooksApi.instance.postComment(widget.bookId, text);
+      if (!mounted) return;
+      setState(() {
+        _comments.insert(0, comment);
+        _commentController.clear();
+      });
+      AppToast.success(context, 'Comment posted');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(context, 'Could not post comment');
+    } finally {
+      if (mounted) setState(() => _postingComment = false);
+    }
   }
 
   /// Trial / buy / read require a signed-in user.
@@ -95,17 +125,33 @@ class _BookDetailPageState extends State<BookDetailPage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) => _PurchaseSheet(
-        title: 'Buy this book',
-        subtitle: 'Unlock forever for ${book.priceLabel}',
-        confirmLabel: 'Buy · ${book.priceLabel}',
+        title: book.isFree ? 'Get this book' : 'Buy this book',
+        subtitle: book.isFree
+            ? 'Add “${book.title}” to your library for free'
+            : 'Unlock forever for ${book.priceLabel}',
+        confirmLabel: book.isFree ? 'Get free' : 'Buy · ${book.priceLabel}',
       ),
     );
-    if (ok == true) {
-      _library.buyBook(book.id);
+    if (ok != true || !mounted) return;
+
+    setState(() => _buying = true);
+    AppToast.loading(context, 'Unlocking…');
+    try {
+      final updated = await _library.buyBook(book.id);
+      final refreshed =
+          updated ?? await _catalog.ensureBook(book.id, force: true);
+      if (refreshed != null) _catalog.upsertBook(refreshed);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('You own “${book.title}”. Happy reading!')),
-      );
+      setState(() => _book = refreshed ?? book.copyWith(hasFullAccess: true));
+      AppToast.success(context, 'Added to your library. Happy reading!');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(context, 'Purchase failed. Try again.');
+    } finally {
+      if (mounted) setState(() => _buying = false);
     }
   }
 
@@ -120,17 +166,42 @@ class _BookDetailPageState extends State<BookDetailPage> {
         confirmLabel: 'Subscribe · ${book.subscribeLabel}',
       ),
     );
-    if (ok == true) {
-      _library.subscribe();
+    if (ok != true || !mounted) return;
+
+    setState(() => _subscribing = true);
+    AppToast.loading(context, 'Starting subscription…');
+    try {
+      await _library.subscribe();
+      await AuthApi.instance.me();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Subscription active. Enjoy unlimited reading!')),
-      );
+      AppToast.success(context, 'Subscription active. Enjoy unlimited reading!');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(context, 'Subscription failed. Try again.');
+    } finally {
+      if (mounted) setState(() => _subscribing = false);
     }
   }
 
-  void _openReader(Book book, {bool trial = false}) {
+  Future<void> _openReader(Book book, {bool trial = false}) async {
     if (!_requireAuth()) return;
+
+    if (trial && !book.hasFullAccess && !_library.canRead(book.id, book: book)) {
+      try {
+        final updated = await BooksApi.instance.startPreview(book.id);
+        if (updated != null) {
+          _catalog.upsertBook(updated);
+          setState(() => _book = updated);
+        }
+      } on ApiException {
+        // Trial may work without a preview endpoint.
+      }
+    }
+
+    if (!mounted) return;
     Navigator.of(context).pushNamed(
       AppRoutes.bookReader,
       arguments: trial
@@ -156,13 +227,28 @@ class _BookDetailPageState extends State<BookDetailPage> {
       return Scaffold(
         body: AmbientBackground(
           child: Center(
-            child: Text('Book not found', style: TextStyle(color: p.textPrimary)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Book not found',
+                    style: TextStyle(color: p.textPrimary)),
+                TextButton(
+                  onPressed: () {
+                    setState(() => _loading = true);
+                    _loadBook();
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
-    final unlocked = _library.canRead(book.id);
+    final unlocked = _library.canRead(book.id, book: book);
+    final showTrial = !unlocked &&
+        (book.canPreview || book.freeTrialAvailable || !book.trialExpired);
 
     return Scaffold(
       body: AmbientBackground(
@@ -171,7 +257,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
             Positioned.fill(
               child: CustomScrollView(
                 slivers: [
-                  SliverToBoxAdapter(
+                  _SliverBox(
                     child: SafeArea(
                       bottom: false,
                       child: Padding(
@@ -179,8 +265,10 @@ class _BookDetailPageState extends State<BookDetailPage> {
                         child: Row(
                           children: [
                             IconButton(
-                              onPressed: () => Navigator.of(context).maybePop(),
-                              icon: Icon(Icons.arrow_back_rounded, color: p.textPrimary),
+                              onPressed: () =>
+                                  Navigator.of(context).maybePop(),
+                              icon: Icon(Icons.arrow_back_rounded,
+                                  color: p.textPrimary),
                             ),
                             const Spacer(),
                             if (unlocked)
@@ -194,7 +282,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
-                                  _library.owns(book.id) ? 'Owned' : 'Subscribed',
+                                  _library.owns(book.id) || book.hasFullAccess
+                                      ? (book.isFree ? 'Free' : 'Owned')
+                                      : 'Subscribed',
                                   style: TextStyle(
                                     color: p.brand700,
                                     fontSize: 12,
@@ -207,7 +297,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       ),
                     ),
                   ),
-                  SliverToBoxAdapter(
+                  _SliverBox(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
                       child: Row(
@@ -249,16 +339,37 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                   spacing: 8,
                                   runSpacing: 8,
                                   children: [
-                                    _MetaChip(icon: Icons.star_rounded, label: book.rating),
+                                    _MetaChip(
+                                      icon: Icons.star_rounded,
+                                      label: book.rating,
+                                    ),
                                     _MetaChip(
                                       icon: Icons.menu_book_outlined,
-                                      label: '${book.pages} pages',
+                                      label: '${book.pages} trial pages',
                                     ),
                                     _MetaChip(
                                       icon: Icons.sell_outlined,
                                       label: book.category,
                                     ),
+                                    if (book.onSale)
+                                      _MetaChip(
+                                        icon: Icons.local_offer_outlined,
+                                        label: book.discountPercent != null
+                                            ? '${book.discountPercent!.toStringAsFixed(0)}% off'
+                                            : 'On sale',
+                                      ),
                                   ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  unlocked
+                                      ? 'Ready to read'
+                                      : book.priceLabel,
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
                                 ),
                               ],
                             ),
@@ -267,11 +378,13 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       ),
                     ),
                   ),
-                  SliverToBoxAdapter(
+                  _SliverBox(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                       child: Text(
-                        book.description,
+                        book.description.isEmpty
+                            ? 'No description yet.'
+                            : book.description,
                         style: TextStyle(
                           fontSize: 14,
                           height: 1.55,
@@ -280,20 +393,33 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       ),
                     ),
                   ),
-                  SliverToBoxAdapter(
+                  _SliverBox(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
-                      child: Text(
-                        'Comments',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Comments',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (book.commentsCount > 0 || _comments.isNotEmpty)
+                            Text(
+                              '(${_comments.isNotEmpty ? _comments.length : book.commentsCount})',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: p.textMuted,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                  SliverToBoxAdapter(
+                  _SliverBox(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                       child: GlassPanel(
@@ -304,7 +430,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
                             Expanded(
                               child: TextField(
                                 controller: _commentController,
-                                style: TextStyle(color: p.textPrimary, fontSize: 14),
+                                style: TextStyle(
+                                    color: p.textPrimary, fontSize: 14),
                                 decoration: InputDecoration(
                                   hintText: 'Share your thoughts…',
                                   hintStyle: TextStyle(color: p.textMuted),
@@ -315,89 +442,119 @@ class _BookDetailPageState extends State<BookDetailPage> {
                               ),
                             ),
                             IconButton(
-                              onPressed: _postComment,
-                              icon: Icon(Icons.send_rounded, color: p.brand600),
+                              onPressed: _postingComment ? null : _postComment,
+                              icon: _postingComment
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: p.brand600,
+                                      ),
+                                    )
+                                  : Icon(Icons.send_rounded,
+                                      color: p.brand600),
                             ),
                           ],
                         ),
                       ),
                     ),
                   ),
-                  if (_comments.isEmpty)
-                    SliverToBoxAdapter(
+                  if (_loadingComments && _comments.isEmpty)
+                    _SliverBox(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                        child: Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: p.brand600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (_comments.isEmpty)
+                    _SliverBox(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                         child: Text(
                           'No comments yet. Be the first.',
-                          style: TextStyle(color: p.textMuted, fontSize: 13),
+                          style:
+                              TextStyle(color: p.textMuted, fontSize: 13),
                         ),
                       ),
                     )
                   else
-                    SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final c = _comments[index];
-                          return Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                            child: GlassPanel(
-                              borderRadius: BorderRadius.circular(16),
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 14,
-                                        backgroundColor: p.brand100,
-                                        child: Text(
-                                          c.userName[0].toUpperCase(),
-                                          style: TextStyle(
-                                            color: p.brand700,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
+                    _SliverBox(
+                      child: Column(
+                        children: [
+                          for (final c in _comments)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                              child: GlassPanel(
+                                borderRadius: BorderRadius.circular(16),
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 14,
+                                          backgroundColor: p.brand100,
+                                          child: Text(
+                                            c.userName.isNotEmpty
+                                                ? c.userName[0].toUpperCase()
+                                                : '?',
+                                            style: TextStyle(
+                                              color: p.brand700,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          c.userName,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                            color: p.textPrimary,
-                                            fontSize: 13,
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            c.userName,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              color: p.textPrimary,
+                                              fontSize: 13,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      Text(
-                                        c.timeAgo,
-                                        style: TextStyle(
-                                          color: p.textMuted,
-                                          fontSize: 11,
+                                        Text(
+                                          c.timeAgo,
+                                          style: TextStyle(
+                                            color: p.textMuted,
+                                            fontSize: 11,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    c.body,
-                                    style: TextStyle(
-                                      color: p.textSecondary,
-                                      fontSize: 13,
-                                      height: 1.45,
+                                      ],
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      c.body,
+                                      style: TextStyle(
+                                        color: p.textSecondary,
+                                        fontSize: 13,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          );
-                        },
-                        childCount: _comments.length,
+                        ],
                       ),
                     ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 180)),
+                  const _SliverBox(child: SizedBox(height: 180)),
                 ],
               ),
             ),
@@ -422,19 +579,21 @@ class _BookDetailPageState extends State<BookDetailPage> {
                         : Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              AppButton(
-                                label: 'Read trial',
-                                variant: AppButtonVariant.outline,
-                                onPressed: () =>
-                                    _openReader(book, trial: true),
-                              ),
-                              const SizedBox(height: 10),
+                              if (showTrial)
+                                AppButton(
+                                  label: 'Read trial',
+                                  variant: AppButtonVariant.outline,
+                                  onPressed: () =>
+                                      _openReader(book, trial: true),
+                                ),
+                              if (showTrial) const SizedBox(height: 10),
                               Row(
                                 children: [
                                   Expanded(
                                     child: AppButton(
                                       label: 'Subscribe',
                                       variant: AppButtonVariant.outline,
+                                      loading: _subscribing,
                                       onPressed: () =>
                                           _confirmSubscribe(book),
                                     ),
@@ -442,9 +601,10 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: AppButton(
-                                      label: book.price <= 0
+                                      label: book.isFree
                                           ? 'Get free'
                                           : 'Buy · ${book.priceLabel}',
+                                      loading: _buying,
                                       onPressed: () => _confirmBuy(book),
                                     ),
                                   ),
@@ -460,6 +620,17 @@ class _BookDetailPageState extends State<BookDetailPage> {
         ),
       ),
     );
+  }
+}
+
+class _SliverBox extends StatelessWidget {
+  const _SliverBox({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverToBoxAdapter(child: child);
   }
 }
 
@@ -532,7 +703,8 @@ class _PurchaseSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               subtitle,
-              style: TextStyle(fontSize: 14, color: p.textSecondary, height: 1.4),
+              style: TextStyle(
+                  fontSize: 14, color: p.textSecondary, height: 1.4),
             ),
             const SizedBox(height: 20),
             AppButton(

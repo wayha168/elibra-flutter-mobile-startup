@@ -126,20 +126,23 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final user = _auth.currentUser;
-    final ownedOnly = _catalog.books.where((b) => _library.owns(b.id)).toList();
+    final ownedOnly = _catalog.books
+        .where((b) => _library.owns(b.id) || b.hasFullAccess || b.isFree)
+        .toList();
     final readBooks = <Book>[];
     for (final id in _library.recentlyReadIds) {
       final book = _catalog.bookById(id);
       if (book != null &&
-          _library.canRead(book.id) &&
+          _library.canRead(book.id, book: book) &&
           !ownedOnly.any((b) => b.id == book.id)) {
         readBooks.add(book);
       }
     }
     final collection = [...ownedOnly, ...readBooks];
-    final continueIds = _library.recentlyReadIds
-        .where((id) => _library.canRead(id))
-        .toList();
+    final continueIds = _library.recentlyReadIds.where((id) {
+      final book = _catalog.bookById(id);
+      return _library.canRead(id, book: book);
+    }).toList();
 
     return SafeArea(
       child: CustomScrollView(
@@ -401,7 +404,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   books: collection,
                   onBookTap: (book) {
                     if (_library.hasProgress(book.id) &&
-                        _library.canRead(book.id)) {
+                        _library.canRead(book.id, book: book)) {
                       _resume(book);
                     } else {
                       _openBook(book);
