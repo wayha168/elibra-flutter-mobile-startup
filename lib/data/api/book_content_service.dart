@@ -24,7 +24,7 @@ class BookContentService {
   static const warmPages = 4;
   static const charsPerPage = 1100;
   /// Bump when extraction/layout changes so stale disk caches are ignored.
-  static const cacheVersion = 'v3';
+  static const cacheVersion = 'v4';
 
   Future<List<BookPage>> loadPages(
     Book book, {
@@ -110,7 +110,31 @@ class BookContentService {
     int? limit,
     void Function(List<BookPage> pages)? onProgress,
   }) async {
-    // 1) Prefer JSON text payloads (fast path — no PDF parse).
+    // 1) Prefer real PDF bytes (cached file or download) so reader shows book data.
+    final bytes = await _downloadPdfBytes(book);
+    if (bytes != null && bytes.isNotEmpty && _looksLikePdf(bytes)) {
+      await _writePdfBytes(book.id, bytes);
+
+      final extracted = await _extractPdfPagesProgressive(
+        bytes,
+        title: book.title,
+        author: book.author,
+        limit: limit,
+        onProgress: (partial) {
+          _memoryPages[cacheKey] = partial;
+          onProgress?.call(partial);
+        },
+      );
+
+      if (extracted.isNotEmpty) {
+        _memoryPages[cacheKey] = extracted;
+        await _writeDiskCache(cacheKey, extracted);
+        onProgress?.call(extracted);
+        return extracted;
+      }
+    }
+
+    // 2) Structured JSON / plain-text read payload (no PDF available).
     final jsonPages = await _tryFetchJsonPages(book, limit: limit);
     if (jsonPages != null && jsonPages.isNotEmpty) {
       _memoryPages[cacheKey] = jsonPages;
@@ -119,41 +143,11 @@ class BookContentService {
       return jsonPages;
     }
 
-    // 2) Download PDF bytes from API / URLs.
-    final bytes = await _downloadPdfBytes(book);
-    if (bytes == null || bytes.isEmpty || !_looksLikePdf(bytes)) {
-      final fallback = book.readerPages(maxPages: limit);
-      _memoryPages[cacheKey] = fallback;
-      onProgress?.call(fallback);
-      return fallback;
-    }
-
-    // Persist raw PDF for faster reopen.
-    await _writePdfBytes(book.id, bytes);
-
-    // 3) Extract text page-by-page; surface a warm batch ASAP.
-    final extracted = await _extractPdfPagesProgressive(
-      bytes,
-      title: book.title,
-      author: book.author,
-      limit: limit,
-      onProgress: (partial) {
-        _memoryPages[cacheKey] = partial;
-        onProgress?.call(partial);
-      },
-    );
-
-    if (extracted.isEmpty) {
-      final fallback = book.readerPages(maxPages: limit);
-      _memoryPages[cacheKey] = fallback;
-      onProgress?.call(fallback);
-      return fallback;
-    }
-
-    _memoryPages[cacheKey] = extracted;
-    await _writeDiskCache(cacheKey, extracted);
-    onProgress?.call(extracted);
-    return extracted;
+    // 3) Last resort sample — only when nothing readable was found.
+    final fallback = book.readerPages(maxPages: limit);
+    _memoryPages[cacheKey] = fallback;
+    onProgress?.call(fallback);
+    return fallback;
   }
 
   Future<List<BookPage>?> _tryFetchJsonPages(Book book, {int? limit}) async {

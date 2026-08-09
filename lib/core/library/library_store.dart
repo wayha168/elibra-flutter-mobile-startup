@@ -5,6 +5,8 @@ import 'package:elibra_app/core/auth/token_store.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
+import 'package:elibra_app/data/api/user_api.dart';
+import 'package:elibra_app/data/models/commerce_models.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +26,7 @@ class LibraryStore extends ChangeNotifier {
 
   final Set<String> _ownedBookIds = {};
   final Map<String, Book> _ownedBooks = {};
+  final Map<String, Book> _purchasedBooks = {};
   final Map<String, int> _progress = {};
   final Map<String, int> _lastReadAt = {};
   bool _subscribed = false;
@@ -38,7 +41,14 @@ class LibraryStore extends ChangeNotifier {
 
   Set<String> get ownedBookIds => Set.unmodifiable(_ownedBookIds);
 
-  /// Purchased / unlocked books ready for Library UI (from `/purchases`).
+  /// Books from `GET /user/purchases` only (paid buys).
+  List<Book> get purchasedBooks {
+    final list = _purchasedBooks.values.toList();
+    list.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return list;
+  }
+
+  /// Purchased + free/full-access unlocked titles for reading access.
   List<Book> get ownedBooks {
     final list = _ownedBooks.values.toList();
     list.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
@@ -91,7 +101,7 @@ class LibraryStore extends ChangeNotifier {
     }
   }
 
-  /// Pull owned titles from `GET /purchases` (preferred) / `/library`.
+  /// Pull paid purchases from `GET /user/purchases`.
   Future<void> syncFromApi() async {
     if (!TokenStore.instance.hasToken) return;
     if (_syncing) return;
@@ -101,24 +111,36 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final library = await LibraryApi.instance.fetchLibrary();
+      // Ensure catalog is available so thin purchase rows can get covers.
+      if (!CatalogStore.instance.loaded) {
+        await CatalogStore.instance.load();
+      }
+
+      final purchases = await LibraryApi.instance.fetchPurchases();
+      final purchased = <String, Book>{};
       final ids = <String>{};
       final books = <String, Book>{};
 
-      for (final book in library) {
+      for (final book in purchases) {
         if (book.id.isEmpty) continue;
         final owned = book.copyWith(hasFullAccess: true);
-        ids.add(owned.id);
-        books[owned.id] = owned;
+        final rich = CatalogStore.instance.bookById(owned.id) ?? owned;
+        final finalBook = rich.copyWith(hasFullAccess: true);
+        purchased[finalBook.id] = finalBook;
+        ids.add(finalBook.id);
+        books[finalBook.id] = finalBook;
       }
 
-      // Keep free / full-access catalog titles readable too.
+      // Free / full-access catalog titles stay readable, but are not "purchased".
       for (final book in CatalogStore.instance.books) {
         if (!(book.hasFullAccess || book.isFree) || book.id.isEmpty) continue;
         ids.add(book.id);
-        books.putIfAbsent(book.id, () => book);
+        books.putIfAbsent(book.id, () => book.copyWith(hasFullAccess: true));
       }
 
+      _purchasedBooks
+        ..clear()
+        ..addAll(purchased);
       _ownedBookIds
         ..clear()
         ..addAll(ids);
@@ -127,7 +149,6 @@ class LibraryStore extends ChangeNotifier {
         ..addAll(books);
       await _persistOwned();
 
-      // Defer catalog merge so we never notify during a locked build frame.
       final toUpsert = books.values.toList();
       scheduleMicrotask(() {
         for (final book in toUpsert) {
@@ -164,16 +185,65 @@ class LibraryStore extends ChangeNotifier {
     }
   }
 
-  Future<Book?> buyBook(String bookId) async {
-    final updated = await BooksApi.instance.buyBook(bookId);
-    _ownedBookIds.add(bookId);
-    if (updated != null && updated.id.isNotEmpty) {
-      _ownedBookIds.add(updated.id);
-      _ownedBooks[updated.id] = updated.copyWith(hasFullAccess: true);
+  Future<Book?> buyBook(
+    String bookId, {
+    String? paymentMethod,
+  }) async {
+    final result = await CommerceApi.instance.buyBook(
+      bookId,
+      paymentMethod: paymentMethod,
+    );
+    if (result.alreadyOwned || result.book != null) {
+      final id = result.book?.id ?? bookId;
+      _ownedBookIds.add(id);
+      if (result.book != null) {
+        final rich =
+            CatalogStore.instance.bookById(id) ?? result.book!;
+        final owned = rich.copyWith(hasFullAccess: true);
+        _ownedBooks[id] = owned;
+        _purchasedBooks[id] = owned;
+      }
+      await _persistOwned();
+      notifyListeners();
     }
-    await _persistOwned();
-    notifyListeners();
-    return updated;
+    // Always refresh purchases after buy attempt (covers async PayWay/Stripe).
+    // ignore: unawaited_futures
+    syncFromApi();
+    return result.book;
+  }
+
+  Future<BuyResult> buyBookDetailed(
+    String bookId, {
+    String? paymentMethod,
+  }) async {
+    final result = await CommerceApi.instance.buyBook(
+      bookId,
+      paymentMethod: paymentMethod,
+    );
+    if (result.alreadyOwned ||
+        (result.book != null && !result.needsCheckout && !result.needsPaywayPoll)) {
+      final id = result.book?.id ?? bookId;
+      _ownedBookIds.add(id);
+      if (result.book != null) {
+        final rich =
+            CatalogStore.instance.bookById(id) ?? result.book!;
+        final owned = rich.copyWith(hasFullAccess: true);
+        _ownedBooks[id] = owned;
+        _purchasedBooks[id] = owned;
+      }
+      await _persistOwned();
+      notifyListeners();
+      await syncFromApi();
+    }
+    return result;
+  }
+
+  Future<SubscribeResult> subscribe() async {
+    final result = await LibraryApi.instance.subscribe();
+    if (result.subscribed && result.checkoutUrl == null) {
+      await setSubscribed(true);
+    }
+    return result;
   }
 
   Future<void> markOwned(String bookId) async {
@@ -192,11 +262,6 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_subscribedKey, value);
-  }
-
-  Future<void> subscribe() async {
-    await LibraryApi.instance.subscribe();
-    await setSubscribed(true);
   }
 
   Future<void> unsubscribe() async {
@@ -227,6 +292,7 @@ class LibraryStore extends ChangeNotifier {
   Future<void> clearSessionData() async {
     _ownedBookIds.clear();
     _ownedBooks.clear();
+    _purchasedBooks.clear();
     _subscribed = false;
     _syncError = null;
     final prefs = await SharedPreferences.getInstance();

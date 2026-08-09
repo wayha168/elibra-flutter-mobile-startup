@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
@@ -12,6 +13,7 @@ import 'package:elibra_app/shared/widgets/books_swipe_carousel.dart';
 import 'package:elibra_app/shared/widgets/continue_reading_card.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 import 'package:elibra_app/shared/widgets/theme_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Profile tab — summary of the signed-in user + library shortcuts.
 class ProfilePage extends StatefulWidget {
@@ -56,22 +58,23 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _refreshFromApi({bool silent = false}) async {
+    final s = context.s;
     if (!_auth.isLoggedIn) {
       if (!silent && mounted) {
-        AppToast.info(context, 'Sign in to view your profile');
+        AppToast.info(context, s.signInToViewProfile);
       }
       return;
     }
     setState(() => _loadingProfile = true);
-    if (!silent) AppToast.loading(context, 'Loading profile…');
+    if (!silent) AppToast.loading(context, s.loadingProfile);
     try {
       final user = await _auth.me();
       if (!mounted) return;
       if (!silent) {
         if (user != null) {
-          AppToast.success(context, 'Profile updated');
+          AppToast.success(context, s.profileUpdated);
         } else {
-          AppToast.error(context, 'Could not load profile');
+          AppToast.error(context, s.errorGeneric);
         }
       }
     } on ApiException catch (e) {
@@ -79,7 +82,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!silent) AppToast.error(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      if (!silent) AppToast.error(context, 'Something went wrong');
+      if (!silent) AppToast.error(context, s.errorGeneric);
     } finally {
       if (mounted) setState(() => _loadingProfile = false);
     }
@@ -87,7 +90,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _openDetails() {
     if (!_auth.isLoggedIn) {
-      AppToast.info(context, 'Sign in to view profile details');
+      AppToast.info(context, context.s.signInToViewProfile);
       Navigator.of(context).pushReplacementNamed(AppRoutes.login);
       return;
     }
@@ -108,16 +111,48 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  Future<void> _subscribe() async {
+    final s = context.s;
+    if (!_auth.isLoggedIn) {
+      AppToast.info(context, s.signInToSubscribe);
+      Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+      return;
+    }
+    AppToast.loading(context, s.startingSubscription);
+    try {
+      final result = await _library.subscribe();
+      if (result.checkoutUrl != null) {
+        final uri = Uri.tryParse(result.checkoutUrl!);
+        if (uri != null) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        if (!mounted) return;
+        AppToast.info(context, s.completeCheckout);
+      } else {
+        await _auth.me();
+        if (!mounted) return;
+        AppToast.success(context, s.subscriptionActiveShort);
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(context, s.subscribeFailed);
+    }
+  }
+
   Future<void> _logout() async {
-    AppToast.loading(context, 'Signing out…');
+    final s = context.s;
+    AppToast.loading(context, s.signingOut);
     try {
       await _auth.logout();
       if (!mounted) return;
-      AppToast.success(context, 'Signed out');
+      AppToast.success(context, s.signedOut);
       Navigator.of(context).pushReplacementNamed(AppRoutes.login);
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Could not sign out cleanly');
+      AppToast.error(context, s.errorGeneric);
       Navigator.of(context).pushReplacementNamed(AppRoutes.login);
     }
   }
@@ -125,14 +160,21 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final user = _auth.currentUser;
     final ownedById = <String, Book>{
+      for (final book in _library.purchasedBooks) book.id: book,
       for (final book in _library.ownedBooks) book.id: book,
       for (final book in _catalog.books)
         if (_library.owns(book.id) || book.hasFullAccess || book.isFree)
           book.id: book,
     };
-    final ownedOnly = ownedById.values.toList();
+    final purchased = [
+      for (final book in _library.purchasedBooks)
+        _catalog.bookById(book.id) ?? book,
+    ];
+    final ownedOnly =
+        purchased.isNotEmpty ? purchased : ownedById.values.toList();
     final readBooks = <Book>[];
     for (final id in _library.recentlyReadIds) {
       final book = _catalog.bookById(id) ?? ownedById[id];
@@ -158,7 +200,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Profile',
+                      s.profile,
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
@@ -167,7 +209,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Refresh',
+                    tooltip: s.refresh,
                     onPressed: _loadingProfile ? null : () => _refreshFromApi(),
                     icon: _loadingProfile
                         ? SizedBox(
@@ -219,7 +261,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              user?.displayName ?? 'Guest',
+                              user?.displayName ?? s.guest,
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
@@ -228,7 +270,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              user?.email ?? 'Not signed in',
+                              user?.email ?? s.notSignedIn,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -244,8 +286,8 @@ class _ProfilePageState extends State<ProfilePage> {
                                 if (user != null)
                                   _MiniChip(
                                     label: user.userSubscribe
-                                        ? 'Subscribed'
-                                        : 'Free',
+                                        ? s.subscribed
+                                        : s.free,
                                     color: p.brand100,
                                     textColor: p.brand700,
                                   ),
@@ -284,7 +326,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Theme',
+                            s.theme,
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: p.textPrimary,
@@ -296,6 +338,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     Divider(height: 20, color: p.borderSoft),
                     const DarkModeSwitchTile(),
+                    Divider(height: 20, color: p.borderSoft),
+                    const LanguageSwitchTile(),
                   ],
                 ),
               ),
@@ -312,14 +356,14 @@ class _ProfilePageState extends State<ProfilePage> {
                     ListTile(
                       leading: Icon(Icons.person_outline_rounded, color: p.brand600),
                       title: Text(
-                        'Profile details',
+                        s.profileDetails,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: p.textPrimary,
                         ),
                       ),
                       subtitle: Text(
-                        'View account info',
+                        s.viewAccountInfo,
                         style: TextStyle(color: p.textMuted, fontSize: 12),
                       ),
                       trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
@@ -327,9 +371,62 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     Divider(height: 1, color: p.borderSoft),
                     ListTile(
+                      leading: Icon(Icons.notifications_outlined, color: p.brand600),
+                      title: Text(
+                        s.notifications,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
+                      onTap: () => Navigator.of(context)
+                          .pushNamed(AppRoutes.notifications),
+                    ),
+                    Divider(height: 1, color: p.borderSoft),
+                    ListTile(
+                      leading: Icon(Icons.support_agent_rounded, color: p.brand600),
+                      title: Text(
+                        s.supportChat,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        s.messageAdmin,
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
+                      onTap: () => Navigator.of(context)
+                          .pushNamed(AppRoutes.supportChat),
+                    ),
+                    Divider(height: 1, color: p.borderSoft),
+                    ListTile(
+                      leading: Icon(Icons.workspace_premium_outlined,
+                          color: p.brand600),
+                      title: Text(
+                        _library.isSubscribed
+                            ? s.subscriptionActiveShort
+                            : s.subscribe,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _library.isSubscribed
+                            ? s.unlimitedReading
+                            : s.unlockAllTitles,
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                      onTap: _library.isSubscribed ? null : _subscribe,
+                    ),
+                    Divider(height: 1, color: p.borderSoft),
+                    ListTile(
                       leading: Icon(Icons.logout_rounded, color: p.brand600),
                       title: Text(
-                        'Sign out',
+                        s.signOut,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: p.textPrimary,
@@ -347,7 +444,7 @@ class _ProfilePageState extends State<ProfilePage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
                 child: Text(
-                  'Resume reading',
+                  s.resumeReading,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -380,7 +477,7 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Text(
-                'Purchased & unlocked',
+                s.purchasedAndUnlocked,
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -394,7 +491,7 @@ class _ProfilePageState extends State<ProfilePage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
                 child: Text(
-                  'No purchases yet. Buy a book or subscribe from any detail page.',
+                  s.noPurchasesYet,
                   style: TextStyle(color: p.textMuted, fontSize: 13),
                 ),
               ),
@@ -404,7 +501,7 @@ class _ProfilePageState extends State<ProfilePage> {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 100),
                 child: BooksSwipeCarousel(
-                  title: 'Your collection',
+                  title: s.yourCollection,
                   books: collection,
                   onBookTap: (book) {
                     if (_library.hasProgress(book.id) &&

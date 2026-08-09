@@ -8,7 +8,9 @@ import 'package:elibra_app/features/books/presentation/book_reader_page.dart';
 import 'package:elibra_app/features/books/presentation/books_list_page.dart';
 import 'package:elibra_app/features/books/presentation/search_page.dart';
 import 'package:elibra_app/features/home/presentation/home_shell.dart';
+import 'package:elibra_app/features/notifications/presentation/notifications_page.dart';
 import 'package:elibra_app/features/profile/presentation/profile_detail_page.dart';
+import 'package:elibra_app/features/support/presentation/support_chat_page.dart';
 
 class AppRoutes {
   static const login = '/login';
@@ -21,9 +23,13 @@ class AppRoutes {
   static const bookDetail = '/book-detail';
   static const bookReader = '/book-reader';
   static const profileDetail = '/profile-detail';
+  static const notifications = '/notifications';
+  static const supportChat = '/support-chat';
 }
 
 class AppRouter {
+  static final navigatorKey = GlobalKey<NavigatorState>();
+
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
       case AppRoutes.login:
@@ -42,9 +48,12 @@ class AppRouter {
           builder: (_) => const HomeShell(),
         );
       case AppRoutes.books:
+        final category = settings.arguments is String
+            ? settings.arguments as String
+            : 'All';
         return MaterialPageRoute(
           settings: settings,
-          builder: (_) => const BooksListPage(),
+          builder: (_) => BooksListPage(initialCategory: category),
         );
       case AppRoutes.authors:
         return MaterialPageRoute(
@@ -72,6 +81,16 @@ class AppRouter {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => const ProfileDetailPage(),
+        );
+      case AppRoutes.notifications:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const NotificationsPage(),
+        );
+      case AppRoutes.supportChat:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const SupportChatPage(),
         );
       case AppRoutes.bookReader:
         final args = settings.arguments;

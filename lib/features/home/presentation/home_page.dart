@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
+import 'package:elibra_app/core/catalog/home_feed_store.dart';
 import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/books_swipe_carousel.dart';
@@ -12,6 +14,7 @@ import 'package:elibra_app/shared/widgets/continue_reading_card.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 import 'package:elibra_app/shared/widgets/home_widgets.dart';
 import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
+import 'package:elibra_app/shared/widgets/promotion_dialog.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -24,20 +27,122 @@ class _HomePageState extends State<HomePage> {
   String _category = 'All';
   final _library = LibraryStore.instance;
   final _catalog = CatalogStore.instance;
+  final _feeds = HomeFeedStore.instance;
+  bool _promoShown = false;
 
   @override
   void initState() {
     super.initState();
     _library.addListener(_onChanged);
     _catalog.addListener(_onChanged);
+    _feeds.addListener(_onChanged);
     AuthApi.instance.addListener(_onChanged);
-    _catalog.load();
+    _catalog.load().then((_) => _maybeShowPromotion());
+    _feeds.load();
+  }
+
+  Future<void> _maybeShowPromotion() async {
+    if (!mounted || _promoShown) return;
+    final promos = _catalog.promotionBooks;
+    if (promos.isEmpty) return;
+    _promoShown = true;
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
+    final result = await showPromotionSheet(context, book: promos.first);
+    if (!mounted || result == null) return;
+    await _handlePromo(result, promos.first);
+  }
+
+  Future<void> _handlePromo(PromotionSheetResult result, Book? book) async {
+    if (result == PromotionSheetResult.viewOffer && book != null) {
+      _openBook(book);
+      return;
+    }
+    if (result == PromotionSheetResult.subscribe) {
+      if (book != null) {
+        _openBook(book);
+      } else {
+        Navigator.of(context).pushNamed(AppRoutes.profileDetail);
+      }
+    }
+  }
+
+  Widget _promotionBanner(Book book) {
+    final p = context.palette;
+    final s = context.s;
+    final off = book.discountPercent != null && book.discountPercent! > 0
+        ? '${book.discountPercent!.toStringAsFixed(0)}% ${s.off}'
+        : s.specialOffer;
+    return GestureDetector(
+      onTap: () => _openBook(book),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        decoration: BoxDecoration(
+          color: p.isDark ? p.surfaceGlassStrong : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: p.borderGlass),
+          boxShadow: [
+            BoxShadow(
+              color: p.glow.withValues(alpha: 0.18),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: p.brand100,
+              ),
+              child: Icon(Icons.local_offer_outlined, color: p.brand700),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${s.promotion} · $off',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: p.brand600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    book.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    '${s.tapToOpen} · ${book.priceLabel}',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: p.textMuted),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
     _library.removeListener(_onChanged);
     _catalog.removeListener(_onChanged);
+    _feeds.removeListener(_onChanged);
     AuthApi.instance.removeListener(_onChanged);
     super.dispose();
   }
@@ -60,18 +165,44 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Prefer catalog copy so covers / image_id match the rest of the app.
+  Book _withCover(Book book) => _catalog.bookById(book.id) ?? book;
+
+  List<Book> _withCovers(List<Book> books) =>
+      [for (final b in books) _withCover(b)];
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final books = _catalog.books;
     final categories = _catalog.categoryNames;
-    final popular = _catalog.booksForCategory(_category);
-    final topSelling = books.take(8).toList();
-    final topReads = books.length > 2
-        ? [...books.skip(1), ...books.take(1)].take(8).toList()
-        : books;
-    final editorsPicks = books.take(5).toList();
+    final filtering = _category != 'All';
+    final categoryPicks = _withCovers(_catalog.booksForCategory(_category));
+    // Prefer catalog covers + highest buy counts for top selling.
+    final byBuys = _catalog.topByBuys(limit: 10);
+    final topSelling = _withCovers(
+      byBuys.isNotEmpty
+          ? byBuys
+          : (_feeds.topSelling.isNotEmpty
+              ? _feeds.topSelling
+              : books.take(8).toList()),
+    );
+    final popular = _withCovers(
+      _feeds.popular.isNotEmpty
+          ? _feeds.popular
+          : books.take(10).toList(),
+    );
+    final recommended = _withCovers(
+      _feeds.recommended.isNotEmpty
+          ? _feeds.recommended
+          : books.take(5).toList(),
+    );
     final authors = _catalog.authors;
+    final feedsLoading = !filtering && _feeds.loading && !_feeds.loaded;
+    final promoBooks = _withCovers(_catalog.promotionBooks.take(8).toList());
+    final promoBook = promoBooks.isNotEmpty ? promoBooks.first : null;
+    final hasActiveSale = _catalog.onSaleBooks.isNotEmpty;
 
     Book? continueBook;
     for (final id in _library.recentlyReadIds) {
@@ -85,7 +216,12 @@ class _HomePageState extends State<HomePage> {
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: () => _catalog.load(force: true),
+        onRefresh: () async {
+          await Future.wait([
+            _catalog.load(force: true),
+            _feeds.load(force: true),
+          ]);
+        },
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -101,14 +237,14 @@ class _HomePageState extends State<HomePage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Good ${_greeting()}',
+                            s.greeting(DateTime.now().hour),
                             style: TextStyle(
                               fontSize: 13,
                               color: p.textSecondary,
                             ),
                           ),
                           Text(
-                            'Discover your next read',
+                            s.discoverNext,
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w700,
@@ -117,6 +253,28 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.of(context)
+                            .pushNamed(AppRoutes.notifications);
+                      },
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: p.surfaceGlassStrong,
+                          border: Border.all(color: p.borderGlass),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.notifications_outlined,
+                          color: p.brand600,
+                          size: 20,
+                        ),
                       ),
                     ),
                     GestureDetector(
@@ -175,20 +333,20 @@ class _HomePageState extends State<HomePage> {
                   child: Column(
                     children: [
                       Text(
-                        'Could not load catalog',
+                        s.couldNotLoadCatalog,
                         style: TextStyle(color: p.textPrimary),
                       ),
                       const SizedBox(height: 8),
                       TextButton(
                         onPressed: () => _catalog.load(force: true),
-                        child: const Text('Retry'),
+                        child: Text(s.retry),
                       ),
                     ],
                   ),
                 ),
               )
             else ...[
-              if (continueBook != null)
+              if (!filtering && continueBook != null)
                 SoftToBox(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -199,61 +357,97 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ),
                 ),
-              if (authors.isNotEmpty)
+              if (!filtering && promoBook != null) ...[
+                SoftToBox(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: _promotionBanner(promoBook),
+                  ),
+                ),
+                SoftToBox(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: BooksSwipeCarousel(
+                      title: s.promotion,
+                      subtitle: hasActiveSale
+                          ? s.specialOffer
+                          : s.featuredDeals,
+                      books: promoBooks,
+                      onBookTap: _openBook,
+                    ),
+                  ),
+                ),
+              ],
+              if (!filtering && authors.isNotEmpty)
                 SoftToBox(
                   child: AuthorsForYouCarousel(authors: authors),
+                ),
+              if (!filtering)
+                SoftToBox(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                    child: PromotionDealCard(
+                      book: promoBook,
+                      onOpened: (result) => _handlePromo(result, promoBook),
+                    ),
+                  ),
                 ),
               SoftToBox(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 16),
-                    const SectionHeader(title: 'Browse categories'),
+                    const SizedBox(height: 12),
+                    SectionHeader(
+                      title: s.exploreCategories,
+                      actionLabel: s.seeAll,
+                      onAction: () => Navigator.of(context).pushNamed(
+                        AppRoutes.books,
+                        arguments: _category,
+                      ),
+                    ),
                     CategoryChips(
                       categories: categories,
+                      categoryMeta: _catalog.categories,
                       selected: _category,
                       onSelected: (c) => setState(() => _category = c),
                     ),
                   ],
                 ),
               ),
-              if (topSelling.isNotEmpty)
+              if (feedsLoading)
+                const SoftToBox(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ),
+              if (!filtering && topSelling.isNotEmpty)
                 SoftToBox(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: BooksSwipeCarousel(
-                      title: 'Top selling',
-                      subtitle: 'From the library catalog',
+                      title: s.topSelling,
+                      subtitle: s.fromLibraryCatalog,
                       books: topSelling,
                       autoPlay: true,
                       badgeFor: (_, i) => i < 3 ? '#${i + 1}' : null,
                       onBookTap: _openBook,
-                      onAction: () =>
-                          Navigator.of(context).pushNamed(AppRoutes.books),
+                      onAction: () => Navigator.of(context).pushNamed(
+                        AppRoutes.books,
+                        arguments: _category,
+                      ),
                     ),
                   ),
                 ),
-              if (topReads.isNotEmpty)
+              if (!filtering && recommended.isNotEmpty)
                 SoftToBox(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: BooksSwipeCarousel(
-                      title: 'Top reads',
-                      subtitle: 'More titles to explore',
-                      books: topReads,
-                      badgeFor: (_, i) => i == 0 ? 'Hot' : null,
-                      onBookTap: _openBook,
-                    ),
-                  ),
-                ),
-              if (editorsPicks.isNotEmpty)
-                SoftToBox(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: BooksSwipeCarousel(
-                      title: "Editor's picks",
-                      subtitle: 'Featured from the API',
-                      books: editorsPicks,
+                      title: s.recommended,
+                      books: recommended,
                       onBookTap: _openBook,
                     ),
                   ),
@@ -262,13 +456,15 @@ class _HomePageState extends State<HomePage> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: BooksSwipeCarousel(
-                    title: _category == 'All'
-                        ? 'Popular books'
-                        : '$_category picks',
-                    books: popular,
-                    actionLabel: 'See all',
-                    onAction: () =>
-                        Navigator.of(context).pushNamed(AppRoutes.books),
+                    title: filtering
+                        ? '$_category ${s.picks}'
+                        : s.popularBooks,
+                    books: filtering ? categoryPicks : popular,
+                    actionLabel: s.seeAll,
+                    onAction: () => Navigator.of(context).pushNamed(
+                      AppRoutes.books,
+                      arguments: _category,
+                    ),
                     onBookTap: _openBook,
                   ),
                 ),
@@ -279,13 +475,6 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
-  }
-
-  String _greeting() {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'morning';
-    if (h < 17) return 'afternoon';
-    return 'evening';
   }
 }
 
@@ -345,14 +534,15 @@ class _AuthorsForYouCarouselState extends State<AuthorsForYouCarousel> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final authors = widget.authors;
     if (authors.isEmpty) return const SizedBox.shrink();
 
     return Column(
       children: [
         SectionHeader(
-          title: 'Authors for you',
-          actionLabel: 'See all',
+          title: s.authorsForYou,
+          actionLabel: s.seeAll,
           onAction: () {
             Navigator.of(context).pushNamed(AppRoutes.authors);
           },

@@ -9,12 +9,16 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   google_fonts: ^6.2.1
   cupertino_icons: ^1.0.8
   dio: ^5.8.0+1
   shared_preferences: ^2.5.3
   syncfusion_flutter_pdf: ^34.2.2
   path_provider: ^2.1.6
+  url_launcher: ^6.3.2
+  google_sign_in: ^7.2.0
 
 dev_dependencies:
   flutter_test:

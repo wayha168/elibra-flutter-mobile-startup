@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/author_avatar.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
+import 'package:elibra_app/shared/widgets/category_icons.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
+import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
 
 class CategoryChips extends StatelessWidget {
   const CategoryChips({
@@ -12,90 +15,228 @@ class CategoryChips extends StatelessWidget {
     required this.categories,
     required this.selected,
     required this.onSelected,
+    this.categoryMeta = const [],
   });
 
   final List<String> categories;
   final String selected;
   final ValueChanged<String> onSelected;
+  /// Optional API categories (for cover images / slug).
+  final List<BookCategory> categoryMeta;
+
+  BookCategory? _metaFor(String name) {
+    for (final c in categoryMeta) {
+      if (c.name == name) return c;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-        itemCount: categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final label = categories[index];
-          final active = label == selected;
-          return GestureDetector(
-            onTap: () => onSelected(label),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(AppRadii.pill),
-                gradient: active
-                    ? LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [p.brand400, p.brand600],
-                      )
-                    : null,
-                color: active ? null : p.surfaceGlass,
-                border: active ? null : Border.all(color: p.borderGlass),
-                boxShadow: active
-                    ? [
-                        BoxShadow(
-                          color: p.glow,
-                          blurRadius: 14,
-                          offset: const Offset(0, 6),
+      height: 96,
+      child: ScrollConfiguration(
+        behavior: const MouseDragScrollBehavior(),
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          itemCount: categories.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 14),
+          itemBuilder: (context, index) {
+            final label = categories[index];
+            final active = label == selected;
+            final meta = _metaFor(label);
+            final display = label == 'All' ? s.all : label;
+            final icon = categoryIconFor(meta?.slug ?? label);
+            final imageUrl = meta?.resolvedImageUrl;
+
+            return GestureDetector(
+              onTap: () => onSelected(label),
+              child: SizedBox(
+                width: 72,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 58,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: active
+                            ? LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [p.brand400, p.brand600],
+                              )
+                            : null,
+                        color: active ? null : p.surfaceGlassStrong,
+                        border: Border.all(
+                          color: active ? p.brand500 : p.borderGlass,
+                          width: active ? 2.5 : 1,
                         ),
-                      ]
-                    : null,
-              ),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: active ? Colors.white : p.textSecondary,
+                        boxShadow: active
+                            ? [
+                                BoxShadow(
+                                  color: p.glow,
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: imageUrl != null && imageUrl.isNotEmpty
+                          ? Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Image.network(
+                                  imageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Icon(
+                                    icon,
+                                    color: active ? Colors.white : p.brand600,
+                                    size: 26,
+                                  ),
+                                ),
+                                if (active)
+                                  Container(
+                                    color: p.brand600.withValues(alpha: 0.35),
+                                  ),
+                              ],
+                            )
+                          : Icon(
+                              icon,
+                              color: active ? Colors.white : p.brand600,
+                              size: 26,
+                            ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      display,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? p.brand700 : p.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 }
 
 class BookCard extends StatelessWidget {
-  const BookCard({super.key, required this.book, this.onTap});
+  const BookCard({
+    super.key,
+    required this.book,
+    this.onTap,
+    this.width,
+    this.showBuyBadge = true,
+  });
 
   final Book book;
   final VoidCallback? onTap;
+  /// When null, uses the classic 140px cover width (popular / top reads).
+  final double? width;
+  final bool showBuyBadge;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final cardWidth = width ?? 140.0;
+    final coverHeight = cardWidth * (176 / 140);
+    final buys = book.buysCount;
+    final comments = book.commentsCount;
 
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 140,
+        width: cardWidth,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            BookCover(
-              book: book,
-              width: 140,
-              height: 176,
-              borderRadius: BorderRadius.circular(16),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                BookCover(
+                  book: book,
+                  width: cardWidth,
+                  height: coverHeight,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                if (showBuyBadge && buys > 0)
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.brand700.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.local_fire_department_rounded,
+                            size: 12,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            buys > 99 ? '99+' : '$buys',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (book.onSale)
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          context.s.sale,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
             ),
             const SizedBox(height: 8),
             Text(
@@ -120,6 +261,32 @@ class BookCard extends StatelessWidget {
                 height: 1.2,
               ),
             ),
+            if (buys > 0 || comments > 0) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  if (buys > 0) ...[
+                    Icon(Icons.shopping_bag_outlined,
+                        size: 12, color: p.textMuted),
+                    const SizedBox(width: 3),
+                    Text(
+                      '$buys',
+                      style: TextStyle(fontSize: 11, color: p.textMuted),
+                    ),
+                  ],
+                  if (buys > 0 && comments > 0) const SizedBox(width: 10),
+                  if (comments > 0) ...[
+                    Icon(Icons.chat_bubble_outline_rounded,
+                        size: 12, color: p.textMuted),
+                    const SizedBox(width: 3),
+                    Text(
+                      '$comments',
+                      style: TextStyle(fontSize: 11, color: p.textMuted),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -204,9 +371,9 @@ class AuthorBanner extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
                   ),
-                  child: const Text(
-                    'Featured Author',
-                    style: TextStyle(
+                  child: Text(
+                    context.s.featuredAuthor,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
@@ -241,14 +408,15 @@ class AuthorBanner extends StatelessWidget {
 }
 
 class SearchFieldButton extends StatelessWidget {
-  const SearchFieldButton({super.key, this.onTap, this.hint = 'Search books, authors…'});
+  const SearchFieldButton({super.key, this.onTap, this.hint});
 
   final VoidCallback? onTap;
-  final String hint;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final label = hint ?? context.s.searchHint;
     return GestureDetector(
       onTap: onTap,
       child: GlassPanel(
@@ -262,7 +430,7 @@ class SearchFieldButton extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  hint,
+                  label,
                   style: TextStyle(color: p.textMuted, fontSize: 14),
                 ),
               ),

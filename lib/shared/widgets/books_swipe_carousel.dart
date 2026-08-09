@@ -6,7 +6,7 @@ import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/home_widgets.dart';
 import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
 
-/// Horizontal book rail with PageView scale/opacity + mouse drag swipe.
+/// Horizontal book rail — classic popular / top-reads card size (~2 visible).
 class BooksSwipeCarousel extends StatefulWidget {
   const BooksSwipeCarousel({
     super.key,
@@ -27,6 +27,7 @@ class BooksSwipeCarousel extends StatefulWidget {
   final VoidCallback? onAction;
   final ValueChanged<Book>? onBookTap;
   final bool autoPlay;
+  /// Extra overlay badge (e.g. rank). Buy count is shown on [BookCard] itself.
   final String? Function(Book book, int index)? badgeFor;
 
   @override
@@ -39,10 +40,13 @@ class _BooksSwipeCarouselState extends State<BooksSwipeCarousel> {
   int _index = 0;
   bool _userInteracting = false;
 
+  /// Classic popular / top-reads viewport (~2 cards).
+  static const _viewportFraction = 0.42;
+
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(viewportFraction: 0.42);
+    _pageController = PageController(viewportFraction: _viewportFraction);
     if (widget.autoPlay) _startAutoPlay();
   }
 
@@ -72,12 +76,16 @@ class _BooksSwipeCarouselState extends State<BooksSwipeCarousel> {
     final books = widget.books;
     if (books.isEmpty) return const SizedBox.shrink();
 
+    // Classic rail height: 140×176 cover + title/author/meta.
+    const railHeight = 268.0;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
           title: widget.title,
-          actionLabel: widget.actionLabel ?? (books.length > 1 ? 'Swipe →' : null),
+          actionLabel:
+              widget.actionLabel ?? (books.length > 1 ? 'Swipe →' : null),
           onAction: widget.onAction ??
               (books.length > 1
                   ? () {
@@ -99,7 +107,7 @@ class _BooksSwipeCarouselState extends State<BooksSwipeCarousel> {
             ),
           ),
         SizedBox(
-          height: 256,
+          height: railHeight,
           child: ScrollConfiguration(
             behavior: const MouseDragScrollBehavior(),
             child: NotificationListener<ScrollNotification>(
@@ -169,14 +177,14 @@ class _BooksSwipeCarouselState extends State<BooksSwipeCarousel> {
                         if (badge != null && badge.isNotEmpty)
                           Positioned(
                             left: 8,
-                            top: 8,
+                            top: 148,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: p.brand700.withValues(alpha: 0.92),
+                                color: Colors.black.withValues(alpha: 0.75),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(

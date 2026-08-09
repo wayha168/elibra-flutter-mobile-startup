@@ -1,6 +1,8 @@
 import 'package:elibra_app/core/network/api_client.dart';
 import 'package:elibra_app/core/network/api_constants.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
+import 'package:elibra_app/data/api/user_api.dart';
+import 'package:elibra_app/data/models/commerce_models.dart';
 import 'package:elibra_app/data/models/models.dart';
 
 /// Unwraps Laravel-style paginated payloads:
@@ -199,18 +201,15 @@ class BooksApi {
     return Book.fromJson(map);
   }
 
-  /// Purchase / unlock via `POST /books/{id}/buy` (matches API `buy_url`).
-  Future<Book?> buyBook(String id) async {
-    final response = await _api.post(ApiConstants.bookBuy(id));
-    final map = _extractObject(response.data);
-    if (map == null) return null;
-    // Some backends return `{ book: {...} }` or the book itself.
-    final bookMap = map['book'] is Map
-        ? Map<String, dynamic>.from(map['book'] as Map)
-        : map;
-    if (bookMap.containsKey('id') || bookMap.containsKey('title')) {
-      return Book.fromJson(bookMap);
-    }
+  /// Purchase / unlock via `POST /books/{id}/buy`.
+  /// Prefer [CommerceApi.buyBook] when a payment method / checkout URL is needed.
+  Future<Book?> buyBook(String id, {String? paymentMethod}) async {
+    final result = await CommerceApi.instance.buyBook(
+      id,
+      paymentMethod: paymentMethod,
+    );
+    if (result.book != null) return result.book;
+    if (result.alreadyOwned) return fetchBook(id);
     return fetchBook(id);
   }
 
@@ -300,80 +299,75 @@ class LibraryApi {
 
   final _api = ApiClient.instance;
 
-  /// Bought titles for the signed-in user (`GET /purchases`), all pages.
+  /// Bought titles for the signed-in user (`GET /user/purchases`).
+  /// Only rows with status=paid (or equivalent) are returned.
   Future<List<Book>> fetchPurchases({int perPage = 50}) async {
     final all = <Book>[];
     final seen = <String>{};
-    var page = 1;
-    var lastPage = 1;
 
-    do {
-      final response = await _api.get(
-        ApiConstants.purchases,
-        queryParameters: {
-          'page': page,
-          'per_page': perPage,
-        },
-      );
-      final pageBooks = _booksFromPurchasePayload(response.data);
-      for (final book in pageBooks) {
-        if (book.id.isEmpty || seen.contains(book.id)) continue;
-        seen.add(book.id);
-        all.add(book.copyWith(hasFullAccess: true));
+    Future<void> walk(String path) async {
+      var page = 1;
+      var lastPage = 1;
+      do {
+        final response = await _api.get(
+          path,
+          queryParameters: {
+            'page': page,
+            'per_page': perPage,
+            'status': 'paid',
+          },
+        );
+        final pageBooks = _booksFromPurchasePayload(response.data);
+        for (final book in pageBooks) {
+          if (book.id.isEmpty || seen.contains(book.id)) continue;
+          seen.add(book.id);
+          all.add(book.copyWith(hasFullAccess: true));
+        }
+
+        final meta = _extractPage(
+          response.data,
+          altKey: 'purchases',
+          fallbackPage: page,
+          fallbackPerPage: perPage,
+        );
+        lastPage = meta.lastPage < 1 ? 1 : meta.lastPage;
+        page = meta.currentPage + 1;
+        if (pageBooks.isEmpty && meta.items.isEmpty) break;
+      } while (page <= lastPage);
+    }
+
+    try {
+      await walk(ApiConstants.purchases);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) {
+        await walk(ApiConstants.purchasesAlt);
+      } else {
+        rethrow;
       }
+    }
 
-      final meta = _extractPage(
-        response.data,
-        altKey: 'purchases',
-        fallbackPage: page,
-        fallbackPerPage: perPage,
-      );
-      lastPage = meta.lastPage < 1 ? 1 : meta.lastPage;
-      page = meta.currentPage + 1;
-      if (pageBooks.isEmpty) break;
-    } while (page <= lastPage);
+    // If primary path returned empty, try alternate once.
+    if (all.isEmpty) {
+      try {
+        await walk(ApiConstants.purchasesAlt);
+      } on ApiException {
+        // keep empty
+      }
+    }
 
     return all;
   }
 
-  /// Owned / unlocked titles: merge `/purchases` + `/library` + access flags.
+  /// Owned titles from purchases only (user app).
   Future<List<Book>> fetchLibrary() async {
-    final byId = <String, Book>{};
-
-    try {
-      for (final book in await fetchPurchases()) {
-        if (book.id.isEmpty) continue;
-        byId[book.id] = book.copyWith(hasFullAccess: true);
-      }
-    } on ApiException catch (e) {
-      if (e.statusCode == 401 || e.statusCode == 403) rethrow;
-    } catch (_) {}
-
-    try {
-      final response = await _api.get(ApiConstants.library);
-      final list = _extractList(response.data, altKey: 'books');
-      for (var i = 0; i < list.length; i++) {
-        final item = list[i];
-        if (item is! Map) continue;
-        final book = Book.fromJson(Map<String, dynamic>.from(item), tone: i);
-        if (book.id.isEmpty) continue;
-        byId[book.id] = book.copyWith(hasFullAccess: true);
-      }
-    } on ApiException catch (e) {
-      if (e.statusCode != 404 && e.statusCode != 405) {
-        if (byId.isEmpty) rethrow;
-      }
-    } catch (_) {}
-
-    if (byId.isNotEmpty) return byId.values.toList();
-
-    // Last resort: public catalog titles already unlocked for this session.
-    final books = await BooksApi.instance.fetchBooks();
-    return books.where((b) => b.hasFullAccess || b.isFree).toList();
+    return fetchPurchases();
   }
 
-  Future<void> subscribe() async {
-    await _api.post(ApiConstants.subscribe);
+  /// `POST /user/subscribe` — may return Stripe checkout URL.
+  Future<SubscribeResult> subscribe() async {
+    final response = await _api.post(ApiConstants.subscribe);
+    final map = _extractObject(response.data) ?? {};
+    return SubscribeResult.fromJson(map);
   }
 
   Future<void> unsubscribe() async {
@@ -381,12 +375,62 @@ class LibraryApi {
       await _api.post(ApiConstants.unsubscribe);
     } on ApiException catch (e) {
       if (e.statusCode == 404 || e.statusCode == 405) {
-        await _api.delete(ApiConstants.subscribe);
+        try {
+          await _api.delete(ApiConstants.subscribe);
+        } on ApiException {
+          // ignore
+        }
         return;
       }
       rethrow;
     }
   }
+
+  Future<Map<String, dynamic>?> fetchUserProfile() async {
+    try {
+      final response = await _api.get(ApiConstants.userProfile);
+      return _extractObject(response.data);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<List<String>> fetchPermissions() async {
+    try {
+      final response = await _api.get(ApiConstants.permissions);
+      final list = _extractList(response.data, altKey: 'permissions');
+      return [
+        for (final item in list)
+          if (item is String)
+            item
+          else if (item is Map)
+            (item['name'] ?? item['permission'] ?? item['slug'] ?? '')
+                .toString(),
+      ].where((s) => s.isNotEmpty).toList();
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return const [];
+      rethrow;
+    }
+  }
+}
+
+bool _isPaidPurchase(Map<String, dynamic> map) {
+  final status = (map['status'] ??
+          map['payment_status'] ??
+          map['purchase_status'] ??
+          '')
+      .toString()
+      .trim()
+      .toLowerCase();
+  if (status.isEmpty) return true; // assume list endpoint already filtered
+  return status == 'paid' ||
+      status == 'success' ||
+      status == 'completed' ||
+      status == 'complete' ||
+      status == 'approved' ||
+      status == '1' ||
+      status == 'true';
 }
 
 List<Book> _booksFromPurchasePayload(dynamic body) {
@@ -405,42 +449,62 @@ List<Book> _booksFromPurchasePayload(dynamic body) {
     if (item is! Map) continue;
     final map = Map<String, dynamic>.from(item);
 
+    // Skip unpaid / pending rows when status is present.
+    if (!_isPaidPurchase(map)) continue;
+
     // Nested book object (purchase / order row).
-    final nested = map['book'] ?? map['item'] ?? map['product'] ?? map['data'];
+    final nested = map['book'] ?? map['item'] ?? map['product'];
     if (nested is Map) {
-      addBook(
-        Book.fromJson(Map<String, dynamic>.from(nested), tone: i),
-      );
-      continue;
+      final bookMap = Map<String, dynamic>.from(nested);
+      // Some APIs nest book fields under book.data
+      final deeper = bookMap['data'];
+      final source = deeper is Map
+          ? Map<String, dynamic>.from(deeper)
+          : bookMap;
+      if ((source['id'] ?? source['uuid'] ?? '').toString().isNotEmpty ||
+          source.containsKey('title')) {
+        addBook(Book.fromJson(source, tone: i));
+        continue;
+      }
     }
 
     // Direct book payload.
     if (map.containsKey('title') &&
         (map.containsKey('id') ||
             map.containsKey('author_id') ||
-            map.containsKey('category_id'))) {
+            map.containsKey('category_id') ||
+            map.containsKey('image_id'))) {
       addBook(Book.fromJson(map, tone: i));
       continue;
     }
 
-    // Purchase row with only book_id.
-    final bookId = (map['book_id'] ?? map['bookId'])?.toString() ?? '';
-    if (bookId.isNotEmpty) {
+    // Purchase row with book_id (+ optional book fields on the row).
+    final bookId = (map['book_id'] ?? map['bookId'] ?? map['id'])?.toString() ??
+        '';
+    if (bookId.isNotEmpty &&
+        (map.containsKey('book_id') ||
+            map.containsKey('bookId') ||
+            map['type']?.toString() == 'purchase')) {
       addBook(
         Book(
           id: bookId,
-          title: map['title']?.toString() ?? 'Purchased book',
-          author: map['author']?.toString() ?? 'Unknown author',
+          title: map['title']?.toString() ??
+              map['book_title']?.toString() ??
+              'Purchased book',
+          author: map['author']?.toString() ??
+              map['book_author']?.toString() ??
+              'Unknown author',
           authorId: map['author_id']?.toString() ?? '',
           category: map['category']?.toString() ?? 'Purchased',
           categoryId: map['category_id']?.toString() ?? '',
           rating: '0',
           pages: 15,
-          description: '',
+          description: map['description']?.toString() ?? '',
           price: 0,
           subscribePrice: 0,
           hasFullAccess: true,
           paymentRequired: false,
+          imageId: map['image_id']?.toString(),
           tone: i,
         ),
       );

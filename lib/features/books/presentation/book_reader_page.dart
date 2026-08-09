@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/theme/app_theme.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
@@ -33,7 +34,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
   int _index = 0;
   bool _chromeVisible = true;
   bool _loading = true;
-  bool _converting = false;
+  bool _loadingMore = false;
   String? _loadError;
   double _fontScale = 1.0;
 
@@ -45,34 +46,30 @@ class _BookReaderPageState extends State<BookReaderPage> {
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadingMore = false;
+      _loadError = null;
+      _pages = const [];
+    });
+
     await CatalogStore.instance.load();
     final book =
         await CatalogStore.instance.ensureBook(widget.bookId, force: true);
     if (!mounted) return;
 
-    setState(() {
-      _book = book;
-      _loading = true;
-      _loadError = null;
-      _converting = book?.hasPdf == true ||
-          book?.readUrl != null ||
-          book?.downloadUrl != null;
-    });
-
     if (book == null) {
-      setState(() => _loading = false);
+      setState(() {
+        _book = null;
+        _loading = false;
+      });
       return;
     }
 
+    setState(() => _book = book);
+
     final unlocked = LibraryStore.instance.canRead(widget.bookId, book: book);
     final maxPages = unlocked || !widget.trial ? null : book.pages;
-
-    // Instant placeholder so chrome can render while PDF converts.
-    final placeholder = book.readerPages(maxPages: maxPages?.clamp(1, 2));
-    setState(() {
-      _pages = placeholder;
-      _loading = false;
-    });
 
     try {
       final pages = await BookContentService.instance.loadPages(
@@ -86,7 +83,9 @@ class _BookReaderPageState extends State<BookReaderPage> {
           setState(() {
             _pages = partial;
             _index = idx;
-            _converting = false;
+            _loading = false;
+            _loadingMore = true;
+            _loadError = null;
           });
           if (_pageController.hasClients) {
             _pageController.jumpToPage(idx);
@@ -100,21 +99,22 @@ class _BookReaderPageState extends State<BookReaderPage> {
       setState(() {
         _pages = pages;
         _index = initial;
-        _converting = false;
+        _loading = false;
+        _loadingMore = false;
         _loadError = pages.isEmpty ? 'No readable content found' : null;
       });
       if (_pageController.hasClients) {
         _pageController.jumpToPage(initial);
       }
       LibraryStore.instance.saveProgress(widget.bookId, initial);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
+      final fallback = book.readerPages(maxPages: maxPages);
       setState(() {
-        _converting = false;
-        _loadError = 'Could not load book content';
-        if (_pages.isEmpty) {
-          _pages = book.readerPages(maxPages: maxPages);
-        }
+        _pages = fallback;
+        _loading = false;
+        _loadingMore = false;
+        _loadError = 'Could not load PDF — showing preview';
       });
     }
   }
@@ -145,6 +145,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final book = _book;
     final owned = LibraryStore.instance.canRead(widget.bookId, book: book);
     final loggedIn = AuthApi.instance.isLoggedIn;
@@ -154,7 +155,29 @@ class _BookReaderPageState extends State<BookReaderPage> {
       return Scaffold(
         body: AmbientBackground(
           child: Center(
-            child: CircularProgressIndicator(color: p.brand600, strokeWidth: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: p.brand600, strokeWidth: 2),
+                const SizedBox(height: 16),
+                Text(
+                  s.openingBook,
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.preparingPdf,
+                  style: TextStyle(
+                    color: p.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -170,10 +193,11 @@ class _BookReaderPageState extends State<BookReaderPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.lock_outline_rounded, size: 40, color: p.brand600),
+                    Icon(Icons.lock_outline_rounded,
+                        size: 40, color: p.brand600),
                     const SizedBox(height: 12),
                     Text(
-                      'Sign in to read this book',
+                      s.signInToRead,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: p.textPrimary,
@@ -186,11 +210,13 @@ class _BookReaderPageState extends State<BookReaderPage> {
                       onPressed: () {
                         Navigator.of(context).pushNamed(AppRoutes.login);
                       },
-                      child: Text('Go to login', style: TextStyle(color: p.brand600)),
+                      child: Text(s.goToLogin,
+                          style: TextStyle(color: p.brand600)),
                     ),
                     TextButton(
                       onPressed: () => Navigator.of(context).maybePop(),
-                      child: Text('Go back', style: TextStyle(color: p.textMuted)),
+                      child:
+                          Text(s.goBack, style: TextStyle(color: p.textMuted)),
                     ),
                   ],
                 ),
@@ -211,12 +237,11 @@ class _BookReaderPageState extends State<BookReaderPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.lock_outline_rounded, size: 40, color: p.brand600),
+                    Icon(Icons.lock_outline_rounded,
+                        size: 40, color: p.brand600),
                     const SizedBox(height: 12),
                     Text(
-                      book == null
-                          ? 'Book not found'
-                          : 'Subscribe or buy to read this book',
+                      book == null ? s.bookNotFound : s.subscribeOrBuy,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: p.textPrimary,
@@ -227,7 +252,8 @@ class _BookReaderPageState extends State<BookReaderPage> {
                     const SizedBox(height: 20),
                     TextButton(
                       onPressed: () => Navigator.of(context).maybePop(),
-                      child: Text('Go back', style: TextStyle(color: p.brand600)),
+                      child:
+                          Text(s.goBack, style: TextStyle(color: p.brand600)),
                     ),
                   ],
                 ),
@@ -261,7 +287,6 @@ class _BookReaderPageState extends State<BookReaderPage> {
                 ),
               ),
             ),
-            // Page content — full area stays draggable (mouse + touch)
             Positioned.fill(
               child: PageView.builder(
                 controller: _pageController,
@@ -322,7 +347,6 @@ class _BookReaderPageState extends State<BookReaderPage> {
                 },
               ),
             ),
-            // Chrome only at top/bottom — middle stays open for drag-swipe
             SafeArea(
               child: Stack(
                 children: [
@@ -368,12 +392,14 @@ class _BookReaderPageState extends State<BookReaderPage> {
                                         ),
                                       ),
                                       Text(
-                                        _converting
-                                            ? 'Converting PDF to text…'
+                                        _loadingMore
+                                            ? s.loadingMorePages
                                             : (_loadError ??
-                                                _pages[_index].chapter),
+                                                (_pages.isEmpty
+                                                    ? ''
+                                                    : _pages[_index].chapter)),
                                         style: TextStyle(
-                                          color: _converting
+                                          color: _loadingMore
                                               ? p.brand600
                                               : p.textMuted,
                                           fontSize: 11,
@@ -426,8 +452,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                           child: GlassPanel(
                             borderRadius: BorderRadius.circular(16),
-                            padding:
-                                const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                             child: Row(
                               children: [
                                 _NavChip(
@@ -579,7 +604,8 @@ class _ReaderPageCard extends StatelessWidget {
                             fit: BoxFit.contain,
                             filterQuality: FilterQuality.medium,
                             gaplessPlayback: true,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink(),
                           ),
                         ),
                         const SizedBox(height: 14),

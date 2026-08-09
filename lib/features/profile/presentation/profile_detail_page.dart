@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/shared/widgets/app_toast.dart';
@@ -36,8 +37,9 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   Future<void> _load() async {
+    final s = context.s;
     if (!_auth.isLoggedIn) {
-      AppToast.error(context, 'Please sign in first');
+      AppToast.error(context, s.signInToContinue);
       if (mounted) {
         Navigator.of(context).pushReplacementNamed(AppRoutes.login);
       }
@@ -45,45 +47,47 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     }
 
     setState(() => _loading = true);
-    AppToast.loading(context, 'Loading profile…');
+    AppToast.loading(context, s.loadingProfile);
     try {
       final user = await _auth.me();
       if (!mounted) return;
       if (user != null) {
-        AppToast.success(context, 'Profile loaded');
+        AppToast.success(context, s.profileUpdated);
       } else {
-        AppToast.error(context, 'No profile data returned');
+        AppToast.error(context, s.errorGeneric);
       }
     } on ApiException catch (e) {
       if (!mounted) return;
       AppToast.error(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Failed to load profile');
+      AppToast.error(context, s.errorGeneric);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _logout() async {
-    AppToast.loading(context, 'Signing out…');
+    final s = context.s;
+    AppToast.loading(context, s.signingOut);
     try {
       await _auth.logout();
       if (!mounted) return;
-      AppToast.success(context, 'Signed out');
+      AppToast.success(context, s.signedOut);
       Navigator.of(context).pushNamedAndRemoveUntil(
         AppRoutes.login,
         (_) => false,
       );
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Sign out failed');
+      AppToast.error(context, s.errorGeneric);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final user = _auth.currentUser;
 
     return Scaffold(
@@ -101,7 +105,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                     ),
                     Expanded(
                       child: Text(
-                        'Profile details',
+                        s.profileDetails,
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -110,7 +114,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Refresh',
+                      tooltip: s.refresh,
                       onPressed: _loading ? null : _load,
                       icon: _loading
                           ? SizedBox(
@@ -132,7 +136,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                         child: _loading
                             ? CircularProgressIndicator(color: p.brand600)
                             : Text(
-                                'No user data',
+                                s.errorGeneric,
                                 style: TextStyle(color: p.textSecondary),
                               ),
                       )
@@ -193,8 +197,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                             child: Column(
                               children: [
                                 _InfoRow(label: 'User ID', value: user.id),
-                                _InfoRow(label: 'Name', value: user.name ?? '—'),
-                                _InfoRow(label: 'Email', value: user.email),
+                                _InfoRow(label: s.name, value: user.name ?? '—'),
+                                _InfoRow(label: s.email, value: user.email),
                                 _InfoRow(
                                   label: 'Status',
                                   value: user.status?.isNotEmpty == true
@@ -208,8 +212,10 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                                       : (user.roleId ?? '—'),
                                 ),
                                 _InfoRow(
-                                  label: 'Subscription',
-                                  value: user.userSubscribe ? 'Active' : 'None',
+                                  label: s.subscribe,
+                                  value: user.userSubscribe
+                                      ? s.subscriptionActiveShort
+                                      : '—',
                                 ),
                                 _InfoRow(
                                   label: 'Trial ends',
@@ -235,26 +241,17 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                                   label: 'Stripe customer',
                                   value: user.stripeCustomerId ?? '—',
                                 ),
-                                // _InfoRow(
-                                //   label: 'PayWay',
-                                //   value: user.paywayAccount ?? '—',
-                                // ),
-                                // _InfoRow(
-                                //   label: 'Bakong',
-                                //   value: user.bakongAccount ?? '—',
-                                //   isLast: true,
-                                // ),
                               ],
                             ),
                           ),
                           const SizedBox(height: 20),
                           AppButton(
-                            label: 'Refresh profile',
+                            label: s.refresh,
                             onPressed: _loading ? null : _load,
                           ),
                           const SizedBox(height: 10),
                           AppButton(
-                            label: 'Sign out',
+                            label: s.signOut,
                             variant: AppButtonVariant.outline,
                             onPressed: _loading ? null : _logout,
                           ),

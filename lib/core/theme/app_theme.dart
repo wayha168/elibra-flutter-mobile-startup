@@ -145,7 +145,7 @@ class AppTypography {
 }
 
 class AppTheme {
-  static ThemeData fromPalette(AppPalette p) {
+  static ThemeData fromPalette(AppPalette p, {bool khmer = false}) {
     final brightness = p.isDark ? Brightness.dark : Brightness.light;
     final scheme = ColorScheme(
       brightness: brightness,
@@ -160,19 +160,30 @@ class AppTheme {
     );
 
     final textTheme = AppTypography.textTheme(scheme, p);
+    final family =
+        khmer ? AppTypography.khmerFamily : AppTypography.latinFamily;
+
+    // When Khmer is active, prefer Khmer glyphs across the whole UI.
+    final localizedTheme = khmer
+        ? textTheme.apply(
+            fontFamily: family,
+            bodyColor: p.textPrimary,
+            displayColor: p.textPrimary,
+          )
+        : textTheme;
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       scaffoldBackgroundColor: p.surfacePage,
       colorScheme: scheme,
-      fontFamily: AppTypography.latinFamily,
-      textTheme: textTheme,
-      primaryTextTheme: textTheme,
+      fontFamily: family,
+      textTheme: localizedTheme,
+      primaryTextTheme: localizedTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        titleTextStyle: textTheme.titleLarge,
+        titleTextStyle: localizedTheme.titleLarge,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -191,8 +202,8 @@ class AppTheme {
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.brand400, width: 1.5),
         ),
-        labelStyle: textTheme.labelMedium?.copyWith(color: p.textPrimary),
-        hintStyle: textTheme.bodyMedium?.copyWith(color: p.textMuted),
+        labelStyle: localizedTheme.labelMedium?.copyWith(color: p.textPrimary),
+        hintStyle: localizedTheme.bodyMedium?.copyWith(color: p.textMuted),
       ),
     );
   }

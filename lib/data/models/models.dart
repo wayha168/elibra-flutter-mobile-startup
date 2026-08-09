@@ -18,6 +18,7 @@ class Book {
     this.tone = 0,
     this.likesCount = 0,
     this.commentsCount = 0,
+    this.buysCount = 0,
     this.hasPdf = false,
     this.hasFullAccess = false,
     this.canPreview = false,
@@ -52,6 +53,8 @@ class Book {
   final int tone;
   final int likesCount;
   final int commentsCount;
+  /// How many times this title has been bought (from API).
+  final int buysCount;
   final bool hasPdf;
   final bool hasFullAccess;
   final bool canPreview;
@@ -102,6 +105,7 @@ class Book {
     bool? userHasLiked,
     int? likesCount,
     int? commentsCount,
+    int? buysCount,
     String? buyUrl,
     String? previewUrl,
     String? downloadUrl,
@@ -122,6 +126,7 @@ class Book {
       tone: tone ?? this.tone,
       likesCount: likesCount ?? this.likesCount,
       commentsCount: commentsCount ?? this.commentsCount,
+      buysCount: buysCount ?? this.buysCount,
       hasPdf: hasPdf,
       hasFullAccess: hasFullAccess ?? this.hasFullAccess,
       canPreview: canPreview ?? this.canPreview,
@@ -167,6 +172,14 @@ class Book {
     final price = _toDouble(json['effective_price'] ?? json['price']);
     final likes = _toInt(json['likes_count']);
     final comments = _toInt(json['comments_count']);
+    final buys = _toInt(
+      json['purchases_count'] ??
+          json['buys_count'] ??
+          json['buy_count'] ??
+          json['sold_count'] ??
+          json['sales_count'] ??
+          json['orders_count'],
+    );
     final trialPages = _toInt(json['trial_pages'], fallback: 15);
 
     final imageId = json['image_id']?.toString();
@@ -180,7 +193,23 @@ class Book {
           image['src']?.toString();
     }
 
-    final discount = json['discount_percent'];
+    final discountRaw = json['discount_percent'];
+    final discountPercent = discountRaw is num
+        ? discountRaw.toDouble()
+        : double.tryParse('$discountRaw');
+    final originalPrice = json['original_price'] != null
+        ? _toDouble(json['original_price'])
+        : null;
+    final promoScope = json['promotion_scope']?.toString().trim();
+    final hasPromoScope = promoScope != null && promoScope.isNotEmpty;
+    final hasDiscount = discountPercent != null && discountPercent > 0;
+    final priceCut = originalPrice != null &&
+        originalPrice > price &&
+        price > 0;
+    final onSale = json['on_sale'] == true ||
+        hasDiscount ||
+        priceCut ||
+        hasPromoScope;
 
     return Book(
       id: json['id']?.toString() ?? '',
@@ -193,26 +222,27 @@ class Book {
       pages: trialPages > 0 ? trialPages : 15,
       description: json['description']?.toString() ?? '',
       price: price,
-      subscribePrice: price > 0 ? (price / 2).clamp(2.99, price) : 4.99,
+      subscribePrice: json['subscribe_price'] != null
+          ? _toDouble(json['subscribe_price'])
+          : (json['subscription_price'] != null
+              ? _toDouble(json['subscription_price'])
+              : (price > 0 ? (price / 2).clamp(2.99, price) : 4.99)),
       tone: tone,
       likesCount: likes,
       commentsCount: comments,
+      buysCount: buys,
       hasPdf: json['has_pdf'] == true,
       hasFullAccess: json['has_full_access'] == true,
       canPreview: json['can_preview'] == true ||
           json['free_trial_available'] == true,
-      onSale: json['on_sale'] == true,
+      onSale: onSale,
       paymentRequired: json['payment_required'] != false,
       freeTrialAvailable: json['free_trial_available'] == true,
       onTrial: json['on_trial'] == true,
       trialExpired: json['trial_expired'] == true,
       userHasLiked: json['user_has_liked'] == true,
-      originalPrice: json['original_price'] != null
-          ? _toDouble(json['original_price'])
-          : null,
-      discountPercent: discount is num
-          ? discount.toDouble()
-          : double.tryParse('$discount'),
+      originalPrice: originalPrice,
+      discountPercent: discountPercent,
       imageId: imageId,
       coverUrl: coverUrl,
       buyUrl: _nullableUrl(json['buy_url']),
@@ -223,27 +253,32 @@ class Book {
     );
   }
 
-  /// Placeholder reader pages until a content/PDF endpoint is wired.
+  /// Clean sample reader pages (no PDF conversion).
   List<BookPage> readerPages({int? maxPages}) {
-    final chunks = <String>[];
-    final text = description.trim().isEmpty
-        ? 'No preview text is available for this title yet.'
+    final blurb = description.trim().isEmpty
+        ? 'Open a quiet page and settle in. This sample layout keeps reading '
+            'simple — clear type, calm spacing, and room to breathe.'
         : description.trim();
 
-    const size = 420;
-    for (var i = 0; i < text.length; i += size) {
-      final end = (i + size < text.length) ? i + size : text.length;
-      chunks.add(text.substring(i, end));
-    }
-    if (chunks.isEmpty) chunks.add(text);
+    final sampleBodies = <String>[
+      '$title\n\nby $author\n\n$blurb',
+      'Reading should feel effortless.\n\n'
+          'Short paragraphs, generous margins, and a steady rhythm help the '
+          'eye move without strain. Tap the page to hide or show controls; '
+          'swipe to turn.\n\n'
+          '$blurb',
+      'A good page invites focus.\n\n'
+          'Use the text size controls when you need them. Progress saves as '
+          'you go, so you can pick up where you left off.\n\n'
+          'Enjoy this preview of “$title”.',
+    ];
 
-    final count = (maxPages ?? pages).clamp(1, 40);
+    final count = (maxPages ?? pages).clamp(1, 24);
     return List.generate(count, (i) {
-      final chapter = 'Chapter ${(i ~/ 2) + 1}';
-      final body = chunks[i % chunks.length];
+      final chapter = i == 0 ? 'Opening' : 'Chapter ${(i + 1) ~/ 2}';
       return BookPage(
         chapter: chapter,
-        content: i == 0 ? '$title\n\nby $author\n\n$body' : body,
+        content: sampleBodies[i % sampleBodies.length],
       );
     });
   }
@@ -256,6 +291,7 @@ class BookCategory {
     this.slug,
     this.description,
     this.parentId,
+    this.imageId,
   });
 
   final String id;
@@ -263,6 +299,9 @@ class BookCategory {
   final String? slug;
   final String? description;
   final String? parentId;
+  final String? imageId;
+
+  String? get resolvedImageUrl => ApiConstants.imageUrl(imageId);
 
   factory BookCategory.fromJson(Map<String, dynamic> json) {
     return BookCategory(
@@ -271,6 +310,8 @@ class BookCategory {
       slug: json['slug']?.toString(),
       description: json['description']?.toString(),
       parentId: json['parent_id']?.toString(),
+      imageId: json['image_id']?.toString() ??
+          json['banner_image_id']?.toString(),
     );
   }
 }

@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
-import 'package:elibra_app/data/api/resource_api.dart';
+import 'package:elibra_app/data/api/user_api.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 
-/// MEB-style search: query the catalog API and fall back to local filter.
+/// Search via `GET /search` with local catalog fallback.
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
 
@@ -54,13 +54,18 @@ class _SearchPageState extends State<SearchPage> {
     });
 
     try {
-      final remote = await BooksApi.instance.fetchBooks(search: query);
+      final remote = await CatalogFeedApi.instance.search(
+        query: query,
+        type: 'books',
+        limit: 30,
+      );
       if (!mounted || _lastQuery != query) return;
       final results =
           remote.isNotEmpty ? remote : _catalog.searchLocal(query);
       setState(() {
         _results = results;
         _searching = false;
+        if (results.isEmpty) _error = 'No results found';
       });
     } catch (_) {
       if (!mounted || _lastQuery != query) return;

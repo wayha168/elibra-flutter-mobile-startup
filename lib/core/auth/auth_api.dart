@@ -279,6 +279,49 @@ class AuthApi extends ChangeNotifier {
     );
   }
 
+  /// `GET /auth/google/config` → `{ data: { client_id } }`
+  Future<String?> fetchGoogleClientId() async {
+    try {
+      final response = await _api.get(ApiConstants.googleConfig);
+      final root = _asMap(response.data);
+      final data = root['data'] is Map
+          ? Map<String, dynamic>.from(root['data'] as Map)
+          : root;
+      return (data['client_id'] ?? data['clientId'])?.toString();
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  /// `POST /auth/google` with OAuth code or ID token / credential.
+  Future<AuthResult> loginWithGoogle({
+    String? code,
+    String? redirectUri,
+    String? credential,
+    String? idToken,
+  }) async {
+    final response = await _api.post(
+      ApiConstants.googleAuth,
+      data: {
+        if (code != null && code.isNotEmpty) 'code': code,
+        if (redirectUri != null && redirectUri.isNotEmpty) ...{
+          'redirectUri': redirectUri,
+          'redirect_uri': redirectUri,
+        },
+        if (credential != null && credential.isNotEmpty) 'credential': credential,
+        if (idToken != null && idToken.isNotEmpty) 'id_token': idToken,
+      },
+    );
+
+    return _persistAuthResponse(
+      response.data,
+      statusCode: response.statusCode,
+      missingTokenMessage: 'Google sign-in succeeded but no token was returned.',
+      missingUserMessage: 'Google sign-in succeeded but user data was missing.',
+    );
+  }
+
   Future<AuthResult> _persistAuthResponse(
     dynamic body, {
     int? statusCode,

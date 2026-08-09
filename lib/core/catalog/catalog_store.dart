@@ -30,7 +30,61 @@ class CatalogStore extends ChangeNotifier {
 
   List<Book> booksForCategory(String category) {
     if (category == 'All' || category.isEmpty) return _books;
-    return _books.where((b) => b.category == category).toList();
+    final needle = category.trim().toLowerCase();
+    if (needle.isEmpty) return _books;
+
+    BookCategory? matched;
+    for (final c in _categories) {
+      if (c.id == category || c.name.trim().toLowerCase() == needle) {
+        matched = c;
+        break;
+      }
+    }
+
+    return _books.where((b) {
+      final name = b.category.trim().toLowerCase();
+      if (name == needle) return true;
+      if (b.categoryId.isNotEmpty) {
+        if (b.categoryId == category) return true;
+        if (matched != null && b.categoryId == matched.id) return true;
+      }
+      // Tolerate slight naming drift between /categories and nested book.category
+      if (matched != null &&
+          name.isNotEmpty &&
+          (name.contains(matched.name.trim().toLowerCase()) ||
+              matched.name.trim().toLowerCase().contains(name))) {
+        return true;
+      }
+      return false;
+    }).toList();
+  }
+
+  List<Book> get onSaleBooks =>
+      _books.where((b) => b.onSale && !b.isFree).toList();
+
+  /// Homepage promotion strip — sale books first, else featured paid titles.
+  List<Book> get promotionBooks {
+    final sales = onSaleBooks;
+    if (sales.isNotEmpty) return sales;
+    final paid = _books.where((b) => !b.isFree && b.price > 0).toList();
+    paid.sort((a, b) => b.buysCount.compareTo(a.buysCount));
+    return paid;
+  }
+
+  /// Top sellers by purchase count (covers from catalog).
+  List<Book> topByBuys({int limit = 10}) {
+    final list = [..._books]..sort((a, b) {
+      final byBuys = b.buysCount.compareTo(a.buysCount);
+      if (byBuys != 0) return byBuys;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+    if (list.every((b) => b.buysCount <= 0)) {
+      // No buy stats yet — keep a stable featured slice of paid then free.
+      final paid = list.where((b) => !b.isFree).toList();
+      final free = list.where((b) => b.isFree).toList();
+      return [...paid, ...free].take(limit).toList();
+    }
+    return list.take(limit).toList();
   }
 
   List<Book> booksForAuthor(String authorId) {

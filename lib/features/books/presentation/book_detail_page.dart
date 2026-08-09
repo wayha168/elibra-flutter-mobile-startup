@@ -3,15 +3,20 @@ import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
+import 'package:elibra_app/data/api/user_api.dart';
+import 'package:elibra_app/data/models/commerce_models.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/app_toast.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/buttons.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
+import 'package:elibra_app/shared/widgets/promotion_dialog.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class BookDetailPage extends StatefulWidget {
   const BookDetailPage({super.key, required this.bookId});
@@ -114,75 +119,243 @@ class _BookDetailPageState extends State<BookDetailPage> {
   /// Trial / buy / read require a signed-in user.
   bool _requireAuth() {
     if (AuthApi.instance.isLoggedIn) return true;
-    AppToast.info(context, 'Please sign in to continue');
+    AppToast.info(context, context.s.signInToContinue);
     Navigator.of(context).pushNamed(AppRoutes.login);
     return false;
   }
 
   Future<void> _confirmBuy(Book book) async {
     if (!_requireAuth()) return;
-    final ok = await showModalBottomSheet<bool>(
+    final s = context.s;
+
+    if (book.onSale && !book.isFree) {
+      final viewOffer = await showPromotionDialog(context, book: book);
+      if (viewOffer != true || !mounted) return;
+    }
+
+    PaymentOptions options = const PaymentOptions(methods: ['card']);
+    if (!book.isFree) {
+      AppToast.loading(context, s.loadingPaymentOptions);
+      try {
+        options = await CommerceApi.instance.fetchPaymentOptions(book.id);
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        AppToast.error(context, e.message);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        AppToast.error(context, s.couldNotLoadPayment);
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    final method = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => _PurchaseSheet(
-        title: book.isFree ? 'Get this book' : 'Buy this book',
-        subtitle: book.isFree
-            ? 'Add “${book.title}” to your library for free'
-            : 'Unlock forever for ${book.priceLabel}',
-        confirmLabel: book.isFree ? 'Get free' : 'Buy · ${book.priceLabel}',
-      ),
+      builder: (context) {
+        final sheet = context.s;
+        return _PurchaseSheet(
+          title: book.isFree ? sheet.getThisBook : sheet.buyThisBook,
+          subtitle: book.isFree
+              ? 'Add “${book.title}” to your library for free'
+              : 'Unlock forever for ${book.priceLabel}',
+          confirmLabel:
+              book.isFree ? sheet.getFree : '${sheet.pay} · ${book.priceLabel}',
+          showPaymentMethods: !book.isFree,
+          paymentOptions: options,
+        );
+      },
     );
-    if (ok != true || !mounted) return;
+    if (method == null || !mounted) return;
 
     setState(() => _buying = true);
-    AppToast.loading(context, 'Unlocking…');
+    AppToast.loading(context, s.processing);
     try {
-      final updated = await _library.buyBook(book.id);
-      final refreshed =
-          updated ?? await _catalog.ensureBook(book.id, force: true);
+      final result = await _library.buyBookDetailed(
+        book.id,
+        paymentMethod: book.isFree ? null : method,
+      );
+
+      if (result.needsCheckout && result.checkoutUrl != null) {
+        final uri = Uri.tryParse(result.checkoutUrl!);
+        if (uri != null) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        if (!mounted) return;
+        AppToast.info(context, s.completeCheckout);
+        await _library.syncFromApi();
+        final refreshed = await _catalog.ensureBook(book.id, force: true);
+        if (refreshed != null && mounted) {
+          setState(() => _book = refreshed);
+        }
+        return;
+      }
+
+      if (result.needsPaywayPoll && result.tranId != null) {
+        final paid = await _pollPayway(
+          result.tranId!,
+          qrImageUrl: result.qrImageUrl,
+          qrString: result.qrString,
+        );
+        if (!paid || !mounted) {
+          if (mounted) {
+            AppToast.info(context, s.waitingPayment);
+          }
+          return;
+        }
+      }
+
+      final refreshed = result.book ??
+          await _catalog.ensureBook(book.id, force: true);
       if (refreshed != null) _catalog.upsertBook(refreshed);
+      await _library.syncFromApi();
       if (!mounted) return;
       setState(() => _book = refreshed ?? book.copyWith(hasFullAccess: true));
-      AppToast.success(context, 'Added to your library. Happy reading!');
+      AppToast.success(
+        context,
+        result.alreadyOwned ? s.alreadyInLibrary : s.addedToLibrary,
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       AppToast.error(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Purchase failed. Try again.');
+      AppToast.error(context, s.purchaseFailed);
     } finally {
       if (mounted) setState(() => _buying = false);
     }
   }
 
+  Future<bool> _pollPayway(
+    String tranId, {
+    String? qrImageUrl,
+    String? qrString,
+  }) async {
+    if (!mounted) return false;
+    var paid = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        Future<void> poll() async {
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(seconds: 2));
+            try {
+              final status = await CommerceApi.instance.paywayStatus(tranId);
+              if (status.paid) {
+                paid = true;
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+                return;
+              }
+            } catch (_) {}
+          }
+          if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+        }
+
+        // ignore: unawaited_futures
+        poll();
+
+        final p = dialogContext.palette;
+        final s = dialogContext.s;
+        return AlertDialog(
+          backgroundColor: p.surfaceGlassStrong,
+          title: Text(s.scanKhqr, style: TextStyle(color: p.textPrimary)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (qrImageUrl != null && qrImageUrl.isNotEmpty)
+                Image.network(qrImageUrl, width: 180, height: 180)
+              else
+                Icon(Icons.qr_code_2_rounded, size: 120, color: p.textPrimary),
+              if (qrString != null && qrString.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  qrString,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: p.textMuted),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const CircularProgressIndicator(strokeWidth: 2),
+              const SizedBox(height: 12),
+              Text(
+                s.waitingPayment,
+                style: TextStyle(color: p.textSecondary, fontSize: 13),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(s.cancel, style: TextStyle(color: p.brand600)),
+            ),
+          ],
+        );
+      },
+    );
+    return paid;
+  }
+
   Future<void> _confirmSubscribe(Book book) async {
     if (!_requireAuth()) return;
-    final ok = await showModalBottomSheet<bool>(
+    final s = context.s;
+    final ok = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => _PurchaseSheet(
-        title: 'Subscribe to E-Libra',
-        subtitle: 'Read every title for ${book.subscribeLabel}',
-        confirmLabel: 'Subscribe · ${book.subscribeLabel}',
-      ),
+      builder: (context) {
+        final sheet = context.s;
+        return _PurchaseSheet(
+          title: sheet.subscribeElibra,
+          subtitle: 'Read every title for ${book.subscribeLabel}',
+          confirmLabel: '${sheet.subscribe} · ${book.subscribeLabel}',
+        );
+      },
     );
-    if (ok != true || !mounted) return;
+    if (ok == null || !mounted) return;
 
     setState(() => _subscribing = true);
-    AppToast.loading(context, 'Starting subscription…');
+    AppToast.loading(context, s.startingSubscription);
     try {
-      await _library.subscribe();
-      await AuthApi.instance.me();
-      if (!mounted) return;
-      AppToast.success(context, 'Subscription active. Enjoy unlimited reading!');
+      final result = await _library.subscribe();
+      if (result.checkoutUrl != null) {
+        final uri = Uri.tryParse(result.checkoutUrl!);
+        if (uri != null) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        if (!mounted) return;
+        AppToast.info(context, s.completeCheckout);
+      } else {
+        await AuthApi.instance.me();
+        if (!mounted) return;
+        AppToast.success(context, s.subscriptionActiveShort);
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       AppToast.error(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Subscription failed. Try again.');
+      AppToast.error(context, s.subscribeFailed);
     } finally {
       if (mounted) setState(() => _subscribing = false);
+    }
+  }
+
+  Future<void> _toggleLike(Book book) async {
+    if (!_requireAuth()) return;
+    try {
+      final updated = await CommerceApi.instance.toggleLike(book.id);
+      final refreshed =
+          updated ?? await _catalog.ensureBook(book.id, force: true);
+      if (refreshed != null) {
+        _catalog.upsertBook(refreshed);
+        if (mounted) setState(() => _book = refreshed);
+      }
+    } on ApiException catch (e) {
+      if (mounted) AppToast.error(context, e.message);
     }
   }
 
@@ -213,6 +386,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     if (_loading) {
       return Scaffold(
         body: AmbientBackground(
@@ -230,14 +404,14 @@ class _BookDetailPageState extends State<BookDetailPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Book not found',
+                Text(s.bookNotFound,
                     style: TextStyle(color: p.textPrimary)),
                 TextButton(
                   onPressed: () {
                     setState(() => _loading = true);
                     _loadBook();
                   },
-                  child: const Text('Retry'),
+                  child: Text(s.retry),
                 ),
               ],
             ),
@@ -283,8 +457,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                 ),
                                 child: Text(
                                   _library.owns(book.id) || book.hasFullAccess
-                                      ? (book.isFree ? 'Free' : 'Owned')
-                                      : 'Subscribed',
+                                      ? (book.isFree ? s.free : s.owned)
+                                      : s.subscribed,
                                   style: TextStyle(
                                     color: p.brand700,
                                     fontSize: 12,
@@ -339,9 +513,16 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                   spacing: 8,
                                   runSpacing: 8,
                                   children: [
-                                    _MetaChip(
-                                      icon: Icons.star_rounded,
-                                      label: book.rating,
+                                    GestureDetector(
+                                      onTap: () => _toggleLike(book),
+                                      child: _MetaChip(
+                                        icon: book.userHasLiked
+                                            ? Icons.favorite_rounded
+                                            : Icons.favorite_border_rounded,
+                                        label: book.likesCount > 0
+                                            ? '${book.likesCount}'
+                                            : 'Like',
+                                      ),
                                     ),
                                     _MetaChip(
                                       icon: Icons.menu_book_outlined,
@@ -355,15 +536,15 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                       _MetaChip(
                                         icon: Icons.local_offer_outlined,
                                         label: book.discountPercent != null
-                                            ? '${book.discountPercent!.toStringAsFixed(0)}% off'
-                                            : 'On sale',
+                                            ? '${book.discountPercent!.toStringAsFixed(0)}% ${s.off}'
+                                            : s.sale,
                                       ),
                                   ],
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
                                   unlocked
-                                      ? 'Ready to read'
+                                      ? s.readNow
                                       : book.priceLabel,
                                   style: TextStyle(
                                     fontSize: 18,
@@ -572,8 +753,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
                     child: unlocked
                         ? AppButton(
                             label: _library.hasProgress(book.id)
-                                ? 'Continue · page ${_library.displayPageFor(book.id)}'
-                                : 'Read now',
+                                ? s.continuePage(
+                                    _library.displayPageFor(book.id))
+                                : s.readNow,
                             onPressed: () => _openReader(book),
                           )
                         : Column(
@@ -581,7 +763,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                             children: [
                               if (showTrial)
                                 AppButton(
-                                  label: 'Read trial',
+                                  label: s.readTrial,
                                   variant: AppButtonVariant.outline,
                                   onPressed: () =>
                                       _openReader(book, trial: true),
@@ -591,7 +773,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                 children: [
                                   Expanded(
                                     child: AppButton(
-                                      label: 'Subscribe',
+                                      label: s.subscribe,
                                       variant: AppButtonVariant.outline,
                                       loading: _subscribing,
                                       onPressed: () =>
@@ -602,8 +784,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                   Expanded(
                                     child: AppButton(
                                       label: book.isFree
-                                          ? 'Get free'
-                                          : 'Buy · ${book.priceLabel}',
+                                          ? s.getFree
+                                          : '${s.pay} · ${book.priceLabel}',
                                       loading: _buying,
                                       onPressed: () => _confirmBuy(book),
                                     ),
@@ -669,31 +851,95 @@ class _MetaChip extends StatelessWidget {
   }
 }
 
-class _PurchaseSheet extends StatelessWidget {
+class _PurchaseSheet extends StatefulWidget {
   const _PurchaseSheet({
     required this.title,
     required this.subtitle,
     required this.confirmLabel,
+    this.showPaymentMethods = false,
+    this.paymentOptions = const PaymentOptions(methods: ['card']),
   });
 
   final String title;
   final String subtitle;
   final String confirmLabel;
+  final bool showPaymentMethods;
+  final PaymentOptions paymentOptions;
+
+  @override
+  State<_PurchaseSheet> createState() => _PurchaseSheetState();
+}
+
+class _PurchaseSheetState extends State<_PurchaseSheet> {
+  late String _method;
+
+  @override
+  void initState() {
+    super.initState();
+    final methods = widget.paymentOptions.selectableMethods;
+    _method = methods.isNotEmpty ? methods.first : 'card';
+  }
+
+  String _labelFor(String method) {
+    final s = context.s;
+    switch (method) {
+      case 'card':
+        return s.creditCard;
+      case 'khqr':
+      case 'stripe_khqr':
+      case 'payway_khqr':
+        return s.khqr;
+      default:
+        return method;
+    }
+  }
+
+  String _subtitleFor(String method) {
+    final s = context.s;
+    switch (method) {
+      case 'card':
+        return s.cardPaySubtitle;
+      case 'payway_khqr':
+      case 'stripe_khqr':
+      case 'khqr':
+        return s.khqrPaySubtitle;
+      default:
+        return s.pay;
+    }
+  }
+
+  Widget _logoFor(String method) {
+    if (method.contains('khqr') || method == 'khqr') {
+      return const _KhqrLogo();
+    }
+    return const _CardBrandLogo();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
+    final methods = widget.paymentOptions.selectableMethods;
     return Padding(
-      padding: const EdgeInsets.all(16),
-      child: GlassPanel(
-        borderRadius: BorderRadius.circular(24),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Container(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+        decoration: BoxDecoration(
+          color: p.isDark ? p.surfaceGlassStrong : Colors.white,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: p.borderGlass),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              title,
+              widget.title,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -702,23 +948,240 @@ class _PurchaseSheet extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              subtitle,
+              widget.subtitle,
               style: TextStyle(
-                  fontSize: 14, color: p.textSecondary, height: 1.4),
+                fontSize: 14,
+                color: p.textSecondary,
+                height: 1.4,
+              ),
             ),
-            const SizedBox(height: 20),
+            if (widget.showPaymentMethods) ...[
+              const SizedBox(height: 18),
+              Text(
+                s.paymentMethod,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final m in methods) ...[
+                _PaymentOptionTile(
+                  selected: _method == m,
+                  logo: _logoFor(m),
+                  title: _labelFor(m),
+                  subtitle: _subtitleFor(m),
+                  onTap: () => setState(() => _method = m),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ],
+            const SizedBox(height: 12),
             AppButton(
-              label: confirmLabel,
-              onPressed: () => Navigator.of(context).pop(true),
+              label: widget.confirmLabel,
+              onPressed: () => Navigator.of(context).pop(
+                widget.showPaymentMethods ? _method : 'free',
+              ),
             ),
             const SizedBox(height: 8),
             AppButton(
-              label: 'Cancel',
+              label: s.cancel,
               variant: AppButtonVariant.outline,
-              onPressed: () => Navigator.of(context).pop(false),
+              onPressed: () => Navigator.of(context).pop(),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PaymentOptionTile extends StatelessWidget {
+  const _PaymentOptionTile({
+    required this.selected,
+    required this.logo,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final Widget logo;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: selected
+                ? p.brand50
+                : (p.isDark ? p.surfacePage : const Color(0xFFF7F8FA)),
+            border: Border.all(
+              color: selected ? p.brand500 : p.borderGlass,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              logo,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 22,
+                color: selected ? p.brand600 : p.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Visa / Mastercard style mark for card payments.
+class _CardBrandLogo extends StatelessWidget {
+  const _CardBrandLogo();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 52,
+      height: 36,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: const Color(0xFF1A1F71),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          const Positioned(
+            left: 6,
+            top: 8,
+            child: Text(
+              'VISA',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 6,
+            bottom: 5,
+            child: Row(
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFFEB001B).withValues(alpha: 0.95),
+                  ),
+                ),
+                Transform.translate(
+                  offset: const Offset(-5, 0),
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFFF79E1B).withValues(alpha: 0.9),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// KHQR / Bakong-style mark.
+class _KhqrLogo extends StatelessWidget {
+  const _KhqrLogo();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 52,
+      height: 36,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF006B3F), Color(0xFF00A651)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF006B3F).withValues(alpha: 0.25),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.qr_code_2_rounded, color: Colors.white, size: 16),
+          SizedBox(width: 3),
+          Text(
+            'KHQR',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
       ),
     );
   }

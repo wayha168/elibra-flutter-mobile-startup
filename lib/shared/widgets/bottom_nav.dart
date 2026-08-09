@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 
 enum HomeTab { home, explore, library, profile }
@@ -17,11 +18,12 @@ class BottomNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final items = <(HomeTab, IconData, String)>[
-      (HomeTab.home, Icons.home_outlined, 'Home'),
-      (HomeTab.explore, Icons.explore_outlined, 'Explore'),
-      (HomeTab.library, Icons.menu_book_outlined, 'Library'),
-      (HomeTab.profile, Icons.person_outline, 'Profile'),
+      (HomeTab.home, Icons.home_outlined, s.navHome),
+      (HomeTab.explore, Icons.explore_outlined, s.navExplore),
+      (HomeTab.library, Icons.menu_book_outlined, s.navLibrary),
+      (HomeTab.profile, Icons.person_outline, s.navProfile),
     ];
 
     return Padding(

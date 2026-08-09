@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/shared/widgets/app_toast.dart';
@@ -59,6 +60,7 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   bool _validateClient() {
+    final s = context.s;
     final name = _name.text.trim();
     final email = _email.text.trim();
     final password = _password.text;
@@ -69,21 +71,21 @@ class _RegisterPageState extends State<RegisterPage> {
     String? passwordError;
     String? confirmError;
 
-    if (name.isEmpty) nameError = 'Name is required';
+    if (name.isEmpty) nameError = s.nameRequired;
     if (email.isEmpty) {
-      emailError = 'Email is required';
+      emailError = s.emailRequired;
     } else if (!_emailRegex.hasMatch(email)) {
-      emailError = 'Enter a valid email address';
+      emailError = s.emailInvalid;
     }
     if (password.isEmpty) {
-      passwordError = 'Password is required';
+      passwordError = s.passwordRequired;
     } else if (password.length < 8) {
-      passwordError = 'Password must be at least 8 characters';
+      passwordError = s.passwordMinLength;
     }
     if (confirm.isEmpty) {
-      confirmError = 'Please confirm your password';
+      confirmError = s.confirmPasswordRequired;
     } else if (password != confirm) {
-      confirmError = 'Passwords do not match';
+      confirmError = s.passwordsDoNotMatch;
     }
 
     setState(() {
@@ -114,8 +116,9 @@ class _RegisterPageState extends State<RegisterPage> {
     _clearFieldErrors();
     if (!_validateClient()) return;
 
+    final s = context.s;
     setState(() => _loading = true);
-    AppToast.loading(context, 'Creating account…');
+    AppToast.loading(context, s.creatingAccount);
     try {
       final result = await AuthApi.instance.register(
         name: _name.text.trim(),
@@ -128,7 +131,7 @@ class _RegisterPageState extends State<RegisterPage> {
         context,
         result.message?.isNotEmpty == true
             ? result.message!
-            : 'Welcome, ${result.user.displayName}',
+            : '${s.welcome}, ${result.user.displayName}',
       );
       Navigator.of(context).pushNamedAndRemoveUntil(
         AppRoutes.home,
@@ -142,7 +145,7 @@ class _RegisterPageState extends State<RegisterPage> {
       AppToast.error(context, e.displayMessage);
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Something went wrong. Try again.');
+      AppToast.error(context, context.s.errorGeneric);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -151,6 +154,7 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -182,7 +186,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       const AppLogoMark(size: 56),
                       const SizedBox(height: 10),
                       Text(
-                        'E-Libra',
+                        s.appName,
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.w700,
@@ -192,7 +196,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Create your library account.',
+                        s.createLibraryAccount,
                         style: TextStyle(
                           fontSize: 13,
                           color: p.textSecondary,
@@ -207,7 +211,7 @@ class _RegisterPageState extends State<RegisterPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Sign up',
+                              s.signUp,
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w700,
@@ -217,7 +221,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Join as a reader and start exploring.',
+                              s.joinAsReader,
                               style: TextStyle(
                                 fontSize: 13,
                                 color: p.textSecondary,
@@ -225,7 +229,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                             const SizedBox(height: 14),
                             AppTextField(
-                              label: 'Name',
+                              label: s.name,
                               controller: _name,
                               prefixIcon: Icons.person_outline_rounded,
                               errorText: _nameError,
@@ -237,7 +241,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                             const SizedBox(height: 10),
                             AppTextField(
-                              label: 'Email',
+                              label: s.email,
                               controller: _email,
                               keyboardType: TextInputType.emailAddress,
                               prefixIcon: Icons.mail_outline_rounded,
@@ -250,7 +254,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                             const SizedBox(height: 10),
                             AppTextField(
-                              label: 'Password',
+                              label: s.password,
                               controller: _password,
                               obscureText: _obscurePassword,
                               prefixIcon: Icons.lock_outline_rounded,
@@ -277,7 +281,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                             const SizedBox(height: 10),
                             AppTextField(
-                              label: 'Confirm password',
+                              label: s.confirmPassword,
                               controller: _confirm,
                               obscureText: _obscureConfirm,
                               prefixIcon: Icons.lock_outline_rounded,
@@ -305,8 +309,8 @@ class _RegisterPageState extends State<RegisterPage> {
                             const SizedBox(height: 16),
                             AppButton(
                               label: _loading
-                                  ? 'Creating account…'
-                                  : 'Create account',
+                                  ? s.creatingAccount
+                                  : s.createAccount,
                               onPressed: _loading ? null : _register,
                             ),
                             const SizedBox(height: 12),
@@ -325,14 +329,14 @@ class _RegisterPageState extends State<RegisterPage> {
                                     },
                               child: Text.rich(
                                 TextSpan(
-                                  text: 'Already have an account? ',
+                                  text: s.alreadyHaveAccount,
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: p.textSecondary,
                                   ),
                                   children: [
                                     TextSpan(
-                                      text: 'Sign in',
+                                      text: s.signIn,
                                       style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         color: p.brand600,

@@ -21,8 +21,8 @@ class ApiClient {
       BaseOptions(
         baseUrl: ApiConstants.baseUrl,
         connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 20),
-        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 45),
+        sendTimeout: const Duration(seconds: 30),
         headers: const {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
@@ -38,6 +38,7 @@ class ApiClient {
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
+          options.headers['Accept'] = 'application/json';
           handler.next(options);
         },
         onError: (error, handler) {
@@ -48,6 +49,9 @@ class ApiClient {
   }
 
   static final ApiClient instance = ApiClient._();
+
+  /// Invoked after a 401 clears the local token (navigate to login).
+  static void Function()? onUnauthorized;
 
   late final Dio _dio;
 
@@ -136,6 +140,15 @@ class ApiClient {
     try {
       final response = await call();
       final status = response.statusCode ?? 0;
+      if (status == 401) {
+        await TokenStore.instance.clear();
+        onUnauthorized?.call();
+        throw ApiException(
+          message: _messageFromBody(response.data) ?? 'Session expired. Sign in again.',
+          statusCode: status,
+          errors: _errorsFromBody(response.data),
+        );
+      }
       if (status >= 400) {
         throw ApiException(
           message: _messageFromBody(response.data) ?? 'Request failed ($status)',
@@ -145,6 +158,11 @@ class ApiClient {
       }
       return response;
     } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401) {
+        await TokenStore.instance.clear();
+        onUnauthorized?.call();
+      }
       throw ApiException.fromDio(e);
     }
   }

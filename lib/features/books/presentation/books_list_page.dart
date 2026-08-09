@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
+import 'package:elibra_app/data/api/user_api.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/books_swipe_carousel.dart';
@@ -10,9 +12,14 @@ import 'package:elibra_app/shared/widgets/home_widgets.dart';
 import 'package:elibra_app/shared/widgets/pagination_bar.dart';
 
 class BooksListPage extends StatefulWidget {
-  const BooksListPage({super.key, this.showBack = true});
+  const BooksListPage({
+    super.key,
+    this.showBack = true,
+    this.initialCategory = 'All',
+  });
 
   final bool showBack;
+  final String initialCategory;
 
   @override
   State<BooksListPage> createState() => _BooksListPageState();
@@ -21,15 +28,34 @@ class BooksListPage extends StatefulWidget {
 class _BooksListPageState extends State<BooksListPage> {
   static const _pageSize = 10;
 
-  String _category = 'All';
+  late String _category;
   int _page = 1;
   final _catalog = CatalogStore.instance;
+  List<Book> _topSelling = const [];
+  bool _loadingTop = false;
 
   @override
   void initState() {
     super.initState();
+    _category = widget.initialCategory.isEmpty ? 'All' : widget.initialCategory;
     _catalog.addListener(_onChanged);
     _catalog.load();
+    _loadTopSelling();
+  }
+
+  Future<void> _loadTopSelling() async {
+    setState(() => _loadingTop = true);
+    try {
+      final books = await CatalogFeedApi.instance.searchTopSelling(limit: 10);
+      if (!mounted) return;
+      setState(() {
+        _topSelling = books;
+        _loadingTop = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingTop = false);
+    }
   }
 
   @override
@@ -69,9 +95,14 @@ class _BooksListPageState extends State<BooksListPage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final books = _catalog.books;
+    final filtering = _category != 'All';
     final filtered = _catalog.booksForCategory(_category);
-    final topSelling = books.take(8).toList();
+    final byBuys = _catalog.topByBuys(limit: 10);
+    final topSelling = byBuys.isNotEmpty
+        ? byBuys
+        : (_topSelling.isNotEmpty ? _topSelling : books.take(8).toList());
     final topReads = books.length > 2
         ? [...books.skip(1), ...books.take(1)].take(8).toList()
         : books;
@@ -114,7 +145,7 @@ class _BooksListPageState extends State<BooksListPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Explore',
+                            s.explore,
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w700,
@@ -123,8 +154,8 @@ class _BooksListPageState extends State<BooksListPage> {
                           ),
                           Text(
                             books.isEmpty
-                                ? 'Swipe shelves · tap a cover'
-                                : '${books.length} books in catalog',
+                                ? s.swipeShelves
+                                : '${books.length} ${s.booksInCatalog}',
                             style:
                                 TextStyle(fontSize: 12, color: p.textMuted),
                           ),
@@ -150,12 +181,12 @@ class _BooksListPageState extends State<BooksListPage> {
                   child: Column(
                     children: [
                       Text(
-                        'Could not load books',
+                        s.couldNotLoadBooks,
                         style: TextStyle(color: p.textPrimary),
                       ),
                       TextButton(
                         onPressed: () => _catalog.load(force: true),
-                        child: const Text('Retry'),
+                        child: Text(s.retry),
                       ),
                     ],
                   ),
@@ -165,17 +196,27 @@ class _BooksListPageState extends State<BooksListPage> {
               SliverToBoxAdapter(
                 child: CategoryChips(
                   categories: _catalog.categoryNames,
+                  categoryMeta: _catalog.categories,
                   selected: _category,
                   onSelected: _setCategory,
                 ),
               ),
-              if (topSelling.isNotEmpty)
+              if (!filtering && _loadingTop && topSelling.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ),
+              if (!filtering && topSelling.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: BooksSwipeCarousel(
-                      title: 'Top selling',
-                      subtitle: 'From the library catalog',
+                      title: s.topSelling,
+                      subtitle: s.fromLibraryCatalog,
                       books: topSelling,
                       autoPlay: true,
                       badgeFor: (_, i) => i < 3 ? '#${i + 1}' : null,
@@ -183,15 +224,15 @@ class _BooksListPageState extends State<BooksListPage> {
                     ),
                   ),
                 ),
-              if (topReads.isNotEmpty)
+              if (!filtering && topReads.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: BooksSwipeCarousel(
-                      title: 'Top reads',
-                      subtitle: 'More titles to explore',
+                      title: s.topReads,
+                      subtitle: s.moreTitles,
                       books: topReads,
-                      badgeFor: (_, i) => i == 0 ? 'Hot' : null,
+                      badgeFor: (_, i) => i == 0 ? s.hot : null,
                       onBookTap: _openBook,
                     ),
                   ),
@@ -203,7 +244,7 @@ class _BooksListPageState extends State<BooksListPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          _category == 'All' ? 'All books' : _category,
+                          _category == 'All' ? s.allBooks : _category,
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -212,7 +253,7 @@ class _BooksListPageState extends State<BooksListPage> {
                         ),
                       ),
                       Text(
-                        '${filtered.length} titles',
+                        '${filtered.length} ${s.titles}',
                         style: TextStyle(
                           fontSize: 12,
                           color: p.textMuted,
@@ -227,7 +268,7 @@ class _BooksListPageState extends State<BooksListPage> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
                     child: Text(
-                      'No books in this category yet.',
+                      s.noBooksInCategory,
                       style: TextStyle(color: p.textMuted),
                     ),
                   ),

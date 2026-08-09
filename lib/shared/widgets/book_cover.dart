@@ -36,10 +36,12 @@ class _BookCoverState extends State<BookCover> {
     _resolve();
   }
 
+  /// Prefer absolute cover_url, then re-resolve when image_id changes.
   @override
   void didUpdateWidget(covariant BookCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.book.imageId != widget.book.imageId) {
+    if (oldWidget.book.imageId != widget.book.imageId ||
+        oldWidget.book.coverUrl != widget.book.coverUrl) {
       _url = null;
       _resolvedForId = null;
       _resolve();
@@ -65,6 +67,20 @@ class _BookCoverState extends State<BookCover> {
   }
 
   Future<void> _resolve() async {
+    // Prefer an absolute cover URL from the API when present.
+    final direct = widget.book.coverUrl?.trim();
+    if (direct != null &&
+        direct.isNotEmpty &&
+        (direct.startsWith('http://') || direct.startsWith('https://'))) {
+      if (!mounted) return;
+      setState(() {
+        _url = direct;
+        _resolvedForId = widget.book.imageId ?? direct;
+        _loading = false;
+      });
+      return;
+    }
+
     final imageId = widget.book.imageId;
     if (imageId == null || imageId.isEmpty) return;
 
@@ -126,10 +142,16 @@ class _BookCoverState extends State<BookCover> {
       );
     }
 
+    final direct = widget.book.coverUrl?.trim();
     final imageId = widget.book.imageId;
-    if (imageId == null || imageId.isEmpty) return fallback();
+    final url = _url ??
+        (direct != null &&
+                direct.isNotEmpty &&
+                (direct.startsWith('http://') || direct.startsWith('https://'))
+            ? direct
+            : null) ??
+        ImagesApi.instance.urlFor(imageId);
 
-    final url = _url ?? ImagesApi.instance.urlFor(imageId);
     if (url != null && url.isNotEmpty) {
       return ClipRRect(
         borderRadius: radius,
@@ -167,6 +189,8 @@ class _BookCoverState extends State<BookCover> {
         ),
       );
     }
+
+    if (imageId == null || imageId.isEmpty) return fallback();
 
     if (_loading) {
       return fallback(

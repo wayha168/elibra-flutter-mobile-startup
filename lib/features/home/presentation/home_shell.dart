@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
+import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
@@ -74,8 +75,12 @@ class _LibraryTabState extends State<_LibraryTab> {
     super.initState();
     _library.addListener(_refresh);
     _catalog.addListener(_refresh);
-    _catalog.load();
-    _library.syncFromApi();
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    await _catalog.load();
+    await _library.syncFromApi();
   }
 
   @override
@@ -104,6 +109,9 @@ class _LibraryTabState extends State<_LibraryTab> {
   }
 
   Book? _bookFor(String id) {
+    for (final book in _library.purchasedBooks) {
+      if (book.id == id) return book;
+    }
     for (final book in _library.ownedBooks) {
       if (book.id == id) return book;
     }
@@ -113,13 +121,11 @@ class _LibraryTabState extends State<_LibraryTab> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final ownedById = <String, Book>{
-      for (final book in _library.ownedBooks) book.id: book,
-      for (final book in _catalog.books)
-        if (_library.owns(book.id) || book.hasFullAccess || book.isFree)
-          book.id: book,
-    };
-    final owned = ownedById.values.toList();
+    final s = context.s;
+    final purchased = [
+      for (final book in _library.purchasedBooks)
+        _catalog.bookById(book.id) ?? book,
+    ];
     final continueIds = _library.recentlyReadIds
         .where((id) => _library.canRead(id, book: _bookFor(id)))
         .toList();
@@ -135,96 +141,151 @@ class _LibraryTabState extends State<_LibraryTab> {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-          SoftToBox(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'My Library',
+            SoftToBox(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.myLibrary,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      purchased.isEmpty
+                          ? s.booksYouBuy
+                          : s.purchasedCount(purchased.length),
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
+                    ),
+                    if (_library.isSyncing)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: p.brand600,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              s.loadingPurchases,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (_library.syncError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          s.couldNotLoadPurchases,
+                          style: TextStyle(fontSize: 12, color: p.textMuted),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (continueIds.isNotEmpty)
+              SoftToBox(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                  child: Column(
+                    children: continueIds.take(3).map((id) {
+                      final book = _bookFor(id);
+                      if (book == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ContinueReadingCard(
+                          book: book,
+                          pageIndex: _library.pageFor(book.id),
+                          onResume: () => _resume(book),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            if (_library.isSyncing && purchased.isEmpty)
+              const SoftToBox(
+                child: Padding(
+                  padding: EdgeInsets.all(40),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            else if (purchased.isEmpty)
+              SoftToBox(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
+                  child: GlassPanel(
+                    borderRadius: BorderRadius.circular(18),
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      s.noPurchasedYet,
+                      style: TextStyle(color: p.textSecondary, height: 1.45),
+                    ),
+                  ),
+                ),
+              )
+            else ...[
+              SoftToBox(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                  child: Text(
+                    s.purchased,
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: p.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _library.isSubscribed
-                        ? 'Subscription active · all titles unlocked'
-                        : 'Books from your purchases and free unlocks',
-                    style: TextStyle(fontSize: 14, color: p.textSecondary),
-                  ),
-                  if (_library.isSyncing)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Syncing purchases…',
-                        style: TextStyle(fontSize: 12, color: p.textMuted),
-                      ),
-                    )
-                  else if (_library.syncError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Could not sync purchases. Pull to refresh.',
-                        style: TextStyle(fontSize: 12, color: p.textMuted),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (continueIds.isNotEmpty)
-            SoftToBox(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                child: Column(
-                  children: continueIds.take(3).map((id) {
-                    final book = _bookFor(id);
-                    if (book == null) return const SizedBox.shrink();
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: ContinueReadingCard(
-                        book: book,
-                        pageIndex: _library.pageFor(book.id),
-                        onResume: () => _resume(book),
-                      ),
-                    );
-                  }).toList(),
                 ),
               ),
-            ),
-          if (owned.isEmpty)
-            SoftToBox(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
-                child: GlassPanel(
-                  borderRadius: BorderRadius.circular(18),
-                  padding: const EdgeInsets.all(20),
-                  child: Text(
-                    owned.isEmpty
-                        ? 'Nothing here yet. Buy a book to see it in your library.'
-                        : 'Nothing here yet. Open a book and subscribe or buy to start reading.',
-                    style: TextStyle(color: p.textSecondary, height: 1.45),
+              SoftToBox(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: BooksSwipeCarousel(
+                    title: s.yourBooks,
+                    books: purchased,
+                    onBookTap: _openBook,
                   ),
                 ),
               ),
-            )
-          else
-            SoftToBox(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 100),
-                child: BooksSwipeCarousel(
-                  title: 'Your books',
-                  books: owned,
-                  onBookTap: _openBook,
+              SoftToBox(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                  child: Column(
+                    children: [
+                      for (final book in purchased)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ContinueReadingCard(
+                            book: book,
+                            pageIndex: _library.pageFor(book.id),
+                            onResume: () => _openBook(book),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
+            ],
+          ],
+        ),
       ),
     );
   }
