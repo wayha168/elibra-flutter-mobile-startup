@@ -103,16 +103,26 @@ class _LibraryTabState extends State<_LibraryTab> {
     );
   }
 
+  Book? _bookFor(String id) {
+    for (final book in _library.ownedBooks) {
+      if (book.id == id) return book;
+    }
+    return _catalog.bookById(id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final owned = _catalog.books
-        .where((b) => _library.canRead(b.id, book: b))
+    final ownedById = <String, Book>{
+      for (final book in _library.ownedBooks) book.id: book,
+      for (final book in _catalog.books)
+        if (_library.owns(book.id) || book.hasFullAccess || book.isFree)
+          book.id: book,
+    };
+    final owned = ownedById.values.toList();
+    final continueIds = _library.recentlyReadIds
+        .where((id) => _library.canRead(id, book: _bookFor(id)))
         .toList();
-    final continueIds = _library.recentlyReadIds.where((id) {
-      final book = _catalog.bookById(id);
-      return _library.canRead(id, book: book);
-    }).toList();
 
     return SafeArea(
       child: RefreshIndicator(
@@ -143,14 +153,22 @@ class _LibraryTabState extends State<_LibraryTab> {
                   Text(
                     _library.isSubscribed
                         ? 'Subscription active · all titles unlocked'
-                        : 'Books you bought or unlocked with a subscription',
+                        : 'Books from your purchases and free unlocks',
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                   ),
                   if (_library.isSyncing)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(
-                        'Syncing with library…',
+                        'Syncing purchases…',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    )
+                  else if (_library.syncError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Could not sync purchases. Pull to refresh.',
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ),
@@ -164,7 +182,7 @@ class _LibraryTabState extends State<_LibraryTab> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                 child: Column(
                   children: continueIds.take(3).map((id) {
-                    final book = _catalog.bookById(id);
+                    final book = _bookFor(id);
                     if (book == null) return const SizedBox.shrink();
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -186,7 +204,9 @@ class _LibraryTabState extends State<_LibraryTab> {
                   borderRadius: BorderRadius.circular(18),
                   padding: const EdgeInsets.all(20),
                   child: Text(
-                    'Nothing here yet. Open a book and subscribe or buy to start reading.',
+                    owned.isEmpty
+                        ? 'Nothing here yet. Buy a book to see it in your library.'
+                        : 'Nothing here yet. Open a book and subscribe or buy to start reading.',
                     style: TextStyle(color: p.textSecondary, height: 1.45),
                   ),
                 ),

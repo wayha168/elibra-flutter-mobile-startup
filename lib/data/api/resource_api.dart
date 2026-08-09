@@ -14,13 +14,24 @@ List<dynamic> _extractList(dynamic body, {String? altKey}) {
   if (data is Map) {
     final nested = data['data'];
     if (nested is List) return nested;
-    for (final key in ['books', 'items', 'library', 'comments']) {
+    for (final key in [
+      'books',
+      'items',
+      'library',
+      'comments',
+      'purchases',
+      'orders',
+    ]) {
       final alt = data[key];
       if (alt is List) return alt;
     }
   }
   if (altKey != null) {
     final alt = body[altKey];
+    if (alt is List) return alt;
+  }
+  for (final key in ['purchases', 'books', 'items', 'library']) {
+    final alt = body[key];
     if (alt is List) return alt;
   }
   return const [];
@@ -35,13 +46,85 @@ Map<String, dynamic>? _extractObject(dynamic body) {
   return null;
 }
 
+int _toInt(dynamic value, {int fallback = 0}) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+/// Laravel pagination meta from `{ data: { current_page, last_page, ... } }`.
+class PagedResult<T> {
+  const PagedResult({
+    required this.items,
+    required this.currentPage,
+    required this.lastPage,
+    required this.perPage,
+    required this.total,
+  });
+
+  final List<T> items;
+  final int currentPage;
+  final int lastPage;
+  final int perPage;
+  final int total;
+
+  bool get hasPrev => currentPage > 1;
+  bool get hasNext => currentPage < lastPage;
+}
+
+PagedResult<Map<String, dynamic>> _extractPage(
+  dynamic body, {
+  String? altKey,
+  int fallbackPage = 1,
+  int fallbackPerPage = 15,
+}) {
+  final list = _extractList(body, altKey: altKey);
+  final maps = [
+    for (final item in list)
+      if (item is Map) Map<String, dynamic>.from(item),
+  ];
+
+  if (body is! Map) {
+    return PagedResult(
+      items: maps,
+      currentPage: fallbackPage,
+      lastPage: 1,
+      perPage: maps.isEmpty ? fallbackPerPage : maps.length,
+      total: maps.length,
+    );
+  }
+
+  final data = body['data'];
+  if (data is Map) {
+    return PagedResult(
+      items: maps,
+      currentPage: _toInt(data['current_page'], fallback: fallbackPage),
+      lastPage: _toInt(data['last_page'], fallback: 1),
+      perPage: _toInt(data['per_page'], fallback: fallbackPerPage),
+      total: _toInt(data['total'], fallback: maps.length),
+    );
+  }
+
+  return PagedResult(
+    items: maps,
+    currentPage: fallbackPage,
+    lastPage: 1,
+    perPage: maps.isEmpty ? fallbackPerPage : maps.length,
+    total: maps.length,
+  );
+}
+
 class BooksApi {
   BooksApi._();
   static final BooksApi instance = BooksApi._();
 
   final _api = ApiClient.instance;
 
-  Future<List<Book>> fetchBooks({
+  /// One page from `GET /books?page=&per_page=`.
+  Future<PagedResult<Book>> fetchBooksPage({
+    int page = 1,
+    int perPage = 10,
     String? categoryId,
     String? category,
     String? search,
@@ -49,6 +132,8 @@ class BooksApi {
     final response = await _api.get(
       ApiConstants.books,
       queryParameters: {
+        'page': page,
+        'per_page': perPage,
         if (categoryId != null && categoryId.isNotEmpty)
           'category_id': categoryId,
         if (category != null &&
@@ -59,12 +144,52 @@ class BooksApi {
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       },
     );
-    final list = _extractList(response.data, altKey: 'books');
-    return [
-      for (var i = 0; i < list.length; i++)
-        if (list[i] is Map)
-          Book.fromJson(Map<String, dynamic>.from(list[i] as Map), tone: i),
-    ];
+
+    final raw = _extractPage(
+      response.data,
+      altKey: 'books',
+      fallbackPage: page,
+      fallbackPerPage: perPage,
+    );
+    final toneBase = (page - 1) * perPage;
+    return PagedResult(
+      items: [
+        for (var i = 0; i < raw.items.length; i++)
+          Book.fromJson(raw.items[i], tone: toneBase + i),
+      ],
+      currentPage: raw.currentPage,
+      lastPage: raw.lastPage,
+      perPage: raw.perPage,
+      total: raw.total,
+    );
+  }
+
+  /// Fetches every API page so the catalog has the full book list.
+  Future<List<Book>> fetchBooks({
+    String? categoryId,
+    String? category,
+    String? search,
+    int perPage = 50,
+  }) async {
+    final all = <Book>[];
+    var page = 1;
+    var lastPage = 1;
+
+    do {
+      final result = await fetchBooksPage(
+        page: page,
+        perPage: perPage,
+        categoryId: categoryId,
+        category: category,
+        search: search,
+      );
+      all.addAll(result.items);
+      lastPage = result.lastPage < 1 ? 1 : result.lastPage;
+      page = result.currentPage + 1;
+      if (result.items.isEmpty) break;
+    } while (page <= lastPage);
+
+    return all;
   }
 
   Future<Book?> fetchBook(String id) async {
@@ -175,24 +300,76 @@ class LibraryApi {
 
   final _api = ApiClient.instance;
 
-  /// Owned / unlocked titles for the signed-in user.
-  /// Tries `GET /library`, then falls back to books with `has_full_access`.
+  /// Bought titles for the signed-in user (`GET /purchases`), all pages.
+  Future<List<Book>> fetchPurchases({int perPage = 50}) async {
+    final all = <Book>[];
+    final seen = <String>{};
+    var page = 1;
+    var lastPage = 1;
+
+    do {
+      final response = await _api.get(
+        ApiConstants.purchases,
+        queryParameters: {
+          'page': page,
+          'per_page': perPage,
+        },
+      );
+      final pageBooks = _booksFromPurchasePayload(response.data);
+      for (final book in pageBooks) {
+        if (book.id.isEmpty || seen.contains(book.id)) continue;
+        seen.add(book.id);
+        all.add(book.copyWith(hasFullAccess: true));
+      }
+
+      final meta = _extractPage(
+        response.data,
+        altKey: 'purchases',
+        fallbackPage: page,
+        fallbackPerPage: perPage,
+      );
+      lastPage = meta.lastPage < 1 ? 1 : meta.lastPage;
+      page = meta.currentPage + 1;
+      if (pageBooks.isEmpty) break;
+    } while (page <= lastPage);
+
+    return all;
+  }
+
+  /// Owned / unlocked titles: merge `/purchases` + `/library` + access flags.
   Future<List<Book>> fetchLibrary() async {
+    final byId = <String, Book>{};
+
+    try {
+      for (final book in await fetchPurchases()) {
+        if (book.id.isEmpty) continue;
+        byId[book.id] = book.copyWith(hasFullAccess: true);
+      }
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) rethrow;
+    } catch (_) {}
+
     try {
       final response = await _api.get(ApiConstants.library);
       final list = _extractList(response.data, altKey: 'books');
-      return [
-        for (var i = 0; i < list.length; i++)
-          if (list[i] is Map)
-            Book.fromJson(Map<String, dynamic>.from(list[i] as Map), tone: i),
-      ];
-    } on ApiException catch (e) {
-      if (e.statusCode == 404 || e.statusCode == 405) {
-        final books = await BooksApi.instance.fetchBooks();
-        return books.where((b) => b.hasFullAccess || b.isFree).toList();
+      for (var i = 0; i < list.length; i++) {
+        final item = list[i];
+        if (item is! Map) continue;
+        final book = Book.fromJson(Map<String, dynamic>.from(item), tone: i);
+        if (book.id.isEmpty) continue;
+        byId[book.id] = book.copyWith(hasFullAccess: true);
       }
-      rethrow;
-    }
+    } on ApiException catch (e) {
+      if (e.statusCode != 404 && e.statusCode != 405) {
+        if (byId.isEmpty) rethrow;
+      }
+    } catch (_) {}
+
+    if (byId.isNotEmpty) return byId.values.toList();
+
+    // Last resort: public catalog titles already unlocked for this session.
+    final books = await BooksApi.instance.fetchBooks();
+    return books.where((b) => b.hasFullAccess || b.isFree).toList();
   }
 
   Future<void> subscribe() async {
@@ -210,6 +387,67 @@ class LibraryApi {
       rethrow;
     }
   }
+}
+
+List<Book> _booksFromPurchasePayload(dynamic body) {
+  final list = _extractList(body, altKey: 'purchases');
+  final books = <Book>[];
+  final seen = <String>{};
+
+  void addBook(Book book) {
+    if (book.id.isEmpty || seen.contains(book.id)) return;
+    seen.add(book.id);
+    books.add(book.copyWith(hasFullAccess: true));
+  }
+
+  for (var i = 0; i < list.length; i++) {
+    final item = list[i];
+    if (item is! Map) continue;
+    final map = Map<String, dynamic>.from(item);
+
+    // Nested book object (purchase / order row).
+    final nested = map['book'] ?? map['item'] ?? map['product'] ?? map['data'];
+    if (nested is Map) {
+      addBook(
+        Book.fromJson(Map<String, dynamic>.from(nested), tone: i),
+      );
+      continue;
+    }
+
+    // Direct book payload.
+    if (map.containsKey('title') &&
+        (map.containsKey('id') ||
+            map.containsKey('author_id') ||
+            map.containsKey('category_id'))) {
+      addBook(Book.fromJson(map, tone: i));
+      continue;
+    }
+
+    // Purchase row with only book_id.
+    final bookId = (map['book_id'] ?? map['bookId'])?.toString() ?? '';
+    if (bookId.isNotEmpty) {
+      addBook(
+        Book(
+          id: bookId,
+          title: map['title']?.toString() ?? 'Purchased book',
+          author: map['author']?.toString() ?? 'Unknown author',
+          authorId: map['author_id']?.toString() ?? '',
+          category: map['category']?.toString() ?? 'Purchased',
+          categoryId: map['category_id']?.toString() ?? '',
+          rating: '0',
+          pages: 15,
+          description: '',
+          price: 0,
+          subscribePrice: 0,
+          hasFullAccess: true,
+          paymentRequired: false,
+          tone: i,
+        ),
+      );
+    }
+  }
+
+  return books;
 }
 
 class CategoriesApi {
@@ -240,13 +478,47 @@ class AuthorsApi {
 
   final _api = ApiClient.instance;
 
-  Future<List<Author>> fetchAuthors() async {
-    final response = await _api.get(ApiConstants.authors);
-    final list = _extractList(response.data, altKey: 'authors');
-    return list
-        .whereType<Map>()
-        .map((e) => Author.fromJson(Map<String, dynamic>.from(e)))
-        .where((a) => a.id.isNotEmpty)
-        .toList();
+  Future<PagedResult<Author>> fetchAuthorsPage({
+    int page = 1,
+    int perPage = 15,
+  }) async {
+    final response = await _api.get(
+      ApiConstants.authors,
+      queryParameters: {
+        'page': page,
+        'per_page': perPage,
+      },
+    );
+    final raw = _extractPage(
+      response.data,
+      altKey: 'authors',
+      fallbackPage: page,
+      fallbackPerPage: perPage,
+    );
+    return PagedResult(
+      items: [
+        for (final map in raw.items) Author.fromJson(map),
+      ].where((a) => a.id.isNotEmpty).toList(),
+      currentPage: raw.currentPage,
+      lastPage: raw.lastPage,
+      perPage: raw.perPage,
+      total: raw.total,
+    );
+  }
+
+  Future<List<Author>> fetchAuthors({int perPage = 50}) async {
+    final all = <Author>[];
+    var page = 1;
+    var lastPage = 1;
+
+    do {
+      final result = await fetchAuthorsPage(page: page, perPage: perPage);
+      all.addAll(result.items);
+      lastPage = result.lastPage < 1 ? 1 : result.lastPage;
+      page = result.currentPage + 1;
+      if (result.items.isEmpty) break;
+    } while (page <= lastPage);
+
+    return all;
   }
 }

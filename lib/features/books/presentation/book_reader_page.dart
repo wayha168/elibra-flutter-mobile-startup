@@ -5,6 +5,7 @@ import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/theme/app_theme.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/api/book_content_service.dart';
 import 'package:elibra_app/data/models/models.dart';
@@ -422,71 +423,49 @@ class _BookReaderPageState extends State<BookReaderPage> {
                       child: IgnorePointer(
                         ignoring: !_chromeVisible,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                           child: GlassPanel(
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(16),
                             padding:
-                                const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+                                const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                            child: Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      'Page ${_index + 1}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Text(
-                                      '${_pages.length} pages',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                  ],
+                                _NavChip(
+                                  icon: Icons.chevron_left_rounded,
+                                  enabled: _index > 0,
+                                  onTap: () => _goTo(_index - 1),
                                 ),
-                                const SizedBox(height: 10),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: LinearProgressIndicator(
-                                    value: progress,
-                                    minHeight: 5,
-                                    backgroundColor: p.brand100,
-                                    color: p.brand500,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    _NavChip(
-                                      icon: Icons.chevron_left_rounded,
-                                      enabled: _index > 0,
-                                      onTap: () => _goTo(_index - 1),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    GestureDetector(
-                                      onTap: _toggleChrome,
-                                      child: Text(
-                                        'Drag to swipe · tap page to hide UI',
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${_index + 1} / ${_pages.length}',
                                         style: TextStyle(
-                                          fontSize: 12,
-                                          color: p.textMuted,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textPrimary,
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    _NavChip(
-                                      icon: Icons.chevron_right_rounded,
-                                      enabled: _index < _pages.length - 1,
-                                      onTap: () => _goTo(_index + 1),
-                                    ),
-                                  ],
+                                      const SizedBox(height: 5),
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(3),
+                                        child: LinearProgressIndicator(
+                                          value: progress,
+                                          minHeight: 3,
+                                          backgroundColor: p.brand100,
+                                          color: p.brand500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                _NavChip(
+                                  icon: Icons.chevron_right_rounded,
+                                  enabled: _index < _pages.length - 1,
+                                  onTap: () => _goTo(_index + 1),
                                 ),
                               ],
                             ),
@@ -522,8 +501,8 @@ class _NavChip extends StatelessWidget {
     return GestureDetector(
       onTap: enabled ? onTap : null,
       child: Container(
-        width: 40,
-        height: 40,
+        width: 32,
+        height: 32,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: enabled ? p.brand100 : p.surfaceGlass,
@@ -531,6 +510,7 @@ class _NavChip extends StatelessWidget {
         ),
         child: Icon(
           icon,
+          size: 20,
           color: enabled ? p.brand700 : p.textMuted,
         ),
       ),
@@ -558,50 +538,65 @@ class _ReaderPageCard extends StatelessWidget {
     final p = context.palette;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 72, 18, 110),
+        padding: const EdgeInsets.fromLTRB(18, 64, 18, 72),
         child: GlassPanel(
           borderRadius: BorderRadius.circular(22),
-          padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 page.chapter,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.8,
                   color: p.brand600,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12,
                   color: p.textMuted,
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               Expanded(
-                // Vertical scroll only when content overflows; does not block
-                // horizontal PageView drag (mouse included via parent config).
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
-                  child: Text(
-                    page.content,
-                    style: TextStyle(
-                      fontSize: 16.5 * fontScale,
-                      height: 1.7,
-                      color: p.textPrimary,
-                      letterSpacing: 0.1,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final bytes in page.imageBytes) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.memory(
+                            bytes,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.medium,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      if (page.content.trim().isNotEmpty)
+                        Text(
+                          page.content,
+                          style: AppTypography.readerBody(
+                            color: p.textPrimary,
+                            fontScale: fontScale,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(

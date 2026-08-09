@@ -332,8 +332,12 @@ class AuthApi extends ChangeNotifier {
     await _tokens.save(token);
     await _persistUser(user);
     await LibraryStore.instance.setSubscribed(user.userSubscribe);
-    // ignore: unawaited_futures
-    LibraryStore.instance.syncFromApi();
+    // Wait so purchased books are ready when Home/Library first paint.
+    try {
+      await LibraryStore.instance.syncFromApi();
+    } catch (_) {
+      // Non-blocking — library tab can retry.
+    }
 
     return AuthResult(token: token, user: user, message: message);
   }
@@ -381,6 +385,7 @@ class AuthApi extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_userKey);
       await _tokens.clear();
+      await LibraryStore.instance.clearSessionData();
       notifyListeners();
     }
   }

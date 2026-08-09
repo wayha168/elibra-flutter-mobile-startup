@@ -33,6 +33,11 @@ class CatalogStore extends ChangeNotifier {
     return _books.where((b) => b.category == category).toList();
   }
 
+  List<Book> booksForAuthor(String authorId) {
+    if (authorId.isEmpty) return const [];
+    return _books.where((b) => b.authorId == authorId).toList();
+  }
+
   List<Book> searchLocal(String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return _books;
@@ -71,7 +76,10 @@ class CatalogStore extends ChangeNotifier {
       final imagesFuture =
           ImagesApi.instance.loadAll(force: force).catchError((Object _) {});
       final booksFuture = BooksApi.instance.fetchBooks();
-      final catsFuture = CategoriesApi.instance.fetchCategories();
+      // `/categories` requires auth on production; don't fail the whole catalog.
+      final catsFuture = CategoriesApi.instance.fetchCategories().catchError(
+            (_) => <BookCategory>[],
+          );
       final authorsFuture = AuthorsApi.instance.fetchAuthors().catchError(
             (_) => <Author>[],
           );
@@ -89,6 +97,9 @@ class CatalogStore extends ChangeNotifier {
 
       _books = books;
       _categories = cats.where((c) => c.name.isNotEmpty).toList();
+      if (_categories.isEmpty) {
+        _categories = _categoriesFromBooks(books);
+      }
       _authors = authors;
       _loaded = true;
       await LibraryStore.instance.mergeAccessFromBooks(books);
@@ -98,6 +109,27 @@ class CatalogStore extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  /// Fallback when `/categories` is auth-gated or empty: unique nested book categories.
+  List<BookCategory> _categoriesFromBooks(List<Book> books) {
+    final byId = <String, BookCategory>{};
+    for (final book in books) {
+      final id = book.categoryId.trim();
+      final name = book.category.trim();
+      if (name.isEmpty) continue;
+      final key = id.isNotEmpty ? id : name.toLowerCase();
+      byId.putIfAbsent(
+        key,
+        () => BookCategory(
+          id: id.isNotEmpty ? id : key,
+          name: name,
+        ),
+      );
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
   }
 
   Future<Book?> ensureBook(String id, {bool force = false}) async {
@@ -134,7 +166,7 @@ class CatalogStore extends ChangeNotifier {
     }
   }
 
-  void upsertBook(Book book) {
+  void upsertBook(Book book, {bool notify = true}) {
     final idx = _books.indexWhere((b) => b.id == book.id);
     if (idx >= 0) {
       final next = [..._books];
@@ -143,8 +175,11 @@ class CatalogStore extends ChangeNotifier {
     } else {
       _books = [..._books, book];
     }
-    notifyListeners();
+    if (notify) notifyListeners();
   }
+
+  void notifyChanged() => notifyListeners();
+
 
   Book _withAuthor(Book book, Map<String, Author> authors, {required int tone}) {
     final author = authors[book.authorId];

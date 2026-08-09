@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:elibra_app/core/network/api_constants.dart';
 
 class Book {
@@ -280,6 +282,17 @@ class Author {
     required this.booksCount,
     required this.genre,
     required this.bio,
+    this.email,
+    this.status,
+    this.imageId,
+    this.imageUrl,
+    this.website,
+    this.facebook,
+    this.instagram,
+    this.twitter,
+    this.tiktok,
+    this.youtube,
+    this.telegram,
   });
 
   final String id;
@@ -287,8 +300,34 @@ class Author {
   final String booksCount;
   final String genre;
   final String bio;
+  final String? email;
+  final String? status;
+  final String? imageId;
+  final String? imageUrl;
+  final String? website;
+  final String? facebook;
+  final String? instagram;
+  final String? twitter;
+  final String? tiktok;
+  final String? youtube;
+  final String? telegram;
 
   String get subtitle => '$booksCount books · $genre';
+
+  /// Prefer API `image_url`, else resolve from `image_id`.
+  String? get resolvedImageUrl {
+    if (imageUrl != null && imageUrl!.isNotEmpty) {
+      final u = imageUrl!;
+      if (u.startsWith('http://') || u.startsWith('https://')) return u;
+      if (u.startsWith('/')) {
+        final origin =
+            ApiConstants.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
+        return '$origin$u';
+      }
+      return '${ApiConstants.baseUrl}$u';
+    }
+    return ApiConstants.imageUrl(imageId);
+  }
 
   factory Author.fromJson(Map<String, dynamic> json) {
     final count = json['books_count'] ?? json['booksCount'] ?? json['count'];
@@ -300,6 +339,17 @@ class Author {
           json['category']?.toString() ??
           'Author',
       bio: json['bio']?.toString() ?? json['description']?.toString() ?? '',
+      email: json['email']?.toString(),
+      status: json['status']?.toString(),
+      imageId: json['image_id']?.toString(),
+      imageUrl: json['image_url']?.toString(),
+      website: json['website']?.toString(),
+      facebook: json['facebook']?.toString(),
+      instagram: json['instagram']?.toString(),
+      twitter: json['twitter']?.toString(),
+      tiktok: json['tiktok']?.toString(),
+      youtube: json['youtube']?.toString(),
+      telegram: json['telegram']?.toString(),
     );
   }
 }
@@ -352,10 +402,16 @@ class BookPage {
   const BookPage({
     required this.chapter,
     required this.content,
+    this.imageBytes = const [],
   });
 
   final String chapter;
   final String content;
+
+  /// Embedded images extracted from the PDF page (JPEG/PNG bytes).
+  final List<Uint8List> imageBytes;
+
+  bool get hasImages => imageBytes.isNotEmpty;
 }
 
 String? _nullableUrl(dynamic value) {

@@ -126,12 +126,16 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final user = _auth.currentUser;
-    final ownedOnly = _catalog.books
-        .where((b) => _library.owns(b.id) || b.hasFullAccess || b.isFree)
-        .toList();
+    final ownedById = <String, Book>{
+      for (final book in _library.ownedBooks) book.id: book,
+      for (final book in _catalog.books)
+        if (_library.owns(book.id) || book.hasFullAccess || book.isFree)
+          book.id: book,
+    };
+    final ownedOnly = ownedById.values.toList();
     final readBooks = <Book>[];
     for (final id in _library.recentlyReadIds) {
-      final book = _catalog.bookById(id);
+      final book = _catalog.bookById(id) ?? ownedById[id];
       if (book != null &&
           _library.canRead(book.id, book: book) &&
           !ownedOnly.any((b) => b.id == book.id)) {
@@ -140,7 +144,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
     final collection = [...ownedOnly, ...readBooks];
     final continueIds = _library.recentlyReadIds.where((id) {
-      final book = _catalog.bookById(id);
+      final book = _catalog.bookById(id) ?? ownedById[id];
       return _library.canRead(id, book: book);
     }).toList();
 

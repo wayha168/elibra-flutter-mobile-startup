@@ -2,69 +2,183 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:elibra_app/core/theme/app_palette.dart';
 
+/// App typography: clean Latin UI + Khmer-capable fallbacks from Google Fonts.
+class AppTypography {
+  AppTypography._();
+
+  /// Latin UI font (modern, readable).
+  static String get latinFamily => GoogleFonts.plusJakartaSans().fontFamily!;
+
+  /// Khmer + Latin reading font (covers ខ្មែរ glyphs).
+  static String get khmerFamily => GoogleFonts.notoSansKhmer().fontFamily!;
+
+  static List<String> get fallbacks => [
+        khmerFamily,
+        GoogleFonts.battambang().fontFamily!,
+        'Noto Sans Khmer',
+        'Battambang',
+      ];
+
+  static TextStyle _withKhmer(TextStyle style) {
+    return style.copyWith(
+      fontFamilyFallback: fallbacks,
+      height: style.height ?? 1.45,
+    );
+  }
+
+  static TextTheme textTheme(ColorScheme scheme, AppPalette p) {
+    final base = GoogleFonts.plusJakartaSansTextTheme(
+      ThemeData(brightness: scheme.brightness).textTheme,
+    );
+
+    TextStyle style(
+      TextStyle? source, {
+      required double size,
+      FontWeight weight = FontWeight.w400,
+      Color? color,
+      double height = 1.45,
+      double letterSpacing = 0,
+    }) {
+      return _withKhmer(
+        (source ?? const TextStyle()).copyWith(
+          fontFamily: latinFamily,
+          fontSize: size,
+          fontWeight: weight,
+          color: color,
+          height: height,
+          letterSpacing: letterSpacing,
+        ),
+      );
+    }
+
+    return base.copyWith(
+      displaySmall: style(
+        base.displaySmall,
+        size: 32,
+        weight: FontWeight.w700,
+        color: p.brand700,
+        height: 1.2,
+        letterSpacing: -0.6,
+      ),
+      headlineMedium: style(
+        base.headlineMedium,
+        size: 24,
+        weight: FontWeight.w700,
+        color: p.textPrimary,
+        height: 1.25,
+        letterSpacing: -0.3,
+      ),
+      titleLarge: style(
+        base.titleLarge,
+        size: 20,
+        weight: FontWeight.w700,
+        color: p.textPrimary,
+        height: 1.3,
+      ),
+      titleMedium: style(
+        base.titleMedium,
+        size: 16,
+        weight: FontWeight.w600,
+        color: p.textPrimary,
+        height: 1.35,
+      ),
+      titleSmall: style(
+        base.titleSmall,
+        size: 14,
+        weight: FontWeight.w600,
+        color: p.textPrimary,
+      ),
+      bodyLarge: style(
+        base.bodyLarge,
+        size: 16,
+        weight: FontWeight.w400,
+        color: p.textPrimary,
+        height: 1.55,
+      ),
+      bodyMedium: style(
+        base.bodyMedium,
+        size: 14,
+        weight: FontWeight.w400,
+        color: p.textSecondary,
+        height: 1.5,
+      ),
+      bodySmall: style(
+        base.bodySmall,
+        size: 12,
+        weight: FontWeight.w400,
+        color: p.textMuted,
+        height: 1.45,
+      ),
+      labelLarge: style(
+        base.labelLarge,
+        size: 14,
+        weight: FontWeight.w600,
+        color: p.textPrimary,
+      ),
+      labelMedium: style(
+        base.labelMedium,
+        size: 12,
+        weight: FontWeight.w600,
+        color: p.textSecondary,
+      ),
+    );
+  }
+
+  /// Reader body — optimized for long Khmer/English reading.
+  static TextStyle readerBody({
+    required Color color,
+    double fontScale = 1,
+  }) {
+    return GoogleFonts.notoSansKhmer(
+      fontSize: 17 * fontScale,
+      height: 1.75,
+      fontWeight: FontWeight.w400,
+      color: color,
+      letterSpacing: 0.1,
+    ).copyWith(
+      fontFamilyFallback: [
+        latinFamily,
+        GoogleFonts.plusJakartaSans().fontFamily!,
+      ],
+    );
+  }
+}
+
 class AppTheme {
   static ThemeData fromPalette(AppPalette p) {
-    final base = GoogleFonts.outfitTextTheme();
     final brightness = p.isDark ? Brightness.dark : Brightness.light;
+    final scheme = ColorScheme(
+      brightness: brightness,
+      primary: p.brand500,
+      onPrimary: Colors.white,
+      secondary: p.brand600,
+      onSecondary: Colors.white,
+      error: const Color(0xFFD64545),
+      onError: Colors.white,
+      surface: p.surfaceGlassStrong,
+      onSurface: p.textPrimary,
+    );
+
+    final textTheme = AppTypography.textTheme(scheme, p);
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       scaffoldBackgroundColor: p.surfacePage,
-      colorScheme: ColorScheme(
-        brightness: brightness,
-        primary: p.brand500,
-        onPrimary: Colors.white,
-        secondary: p.brand600,
-        onSecondary: Colors.white,
-        error: const Color(0xFFD64545),
-        onError: Colors.white,
-        surface: p.surfaceGlassStrong,
-        onSurface: p.textPrimary,
-      ),
-      textTheme: base.copyWith(
-        displaySmall: base.displaySmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.03 * 34,
-          color: p.brand700,
-          fontSize: 34,
-        ),
-        headlineMedium: base.headlineMedium?.copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.4,
-          color: p.textPrimary,
-          fontSize: 24,
-        ),
-        titleLarge: base.titleLarge?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: p.textPrimary,
-          fontSize: 20,
-        ),
-        titleMedium: base.titleMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-          color: p.textPrimary,
-          fontSize: 16,
-        ),
-        bodyLarge: base.bodyLarge?.copyWith(
-          color: p.textPrimary,
-          fontSize: 15,
-        ),
-        bodyMedium: base.bodyMedium?.copyWith(
-          color: p.textSecondary,
-          fontSize: 14,
-        ),
-        bodySmall: base.bodySmall?.copyWith(
-          color: p.textMuted,
-          fontSize: 12,
-        ),
-        labelLarge: base.labelLarge?.copyWith(
-          fontWeight: FontWeight.w600,
-          fontSize: 15,
-        ),
+      colorScheme: scheme,
+      fontFamily: AppTypography.latinFamily,
+      textTheme: textTheme,
+      primaryTextTheme: textTheme,
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        titleTextStyle: textTheme.titleLarge,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.inputBg,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.borderSoft),
@@ -77,12 +191,8 @@ class AppTheme {
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.brand400, width: 1.5),
         ),
-        labelStyle: TextStyle(
-          color: p.textPrimary,
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-        ),
-        hintStyle: TextStyle(color: p.textMuted),
+        labelStyle: textTheme.labelMedium?.copyWith(color: p.textPrimary),
+        hintStyle: textTheme.bodyMedium?.copyWith(color: p.textMuted),
       ),
     );
   }

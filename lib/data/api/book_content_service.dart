@@ -22,7 +22,9 @@ class BookContentService {
 
   /// Progressive first-batch size so the reader opens quickly.
   static const warmPages = 4;
-  static const charsPerPage = 900;
+  static const charsPerPage = 1100;
+  /// Bump when extraction/layout changes so stale disk caches are ignored.
+  static const cacheVersion = 'v3';
 
   Future<List<BookPage>> loadPages(
     Book book, {
@@ -31,7 +33,8 @@ class BookContentService {
     void Function(List<BookPage> pages)? onProgress,
   }) async {
     final limit = maxPages ?? (trial ? book.pages.clamp(1, 40) : null);
-    final cacheKey = '${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
+    final cacheKey =
+        '$cacheVersion|${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
 
     final mem = _memoryPages[cacheKey];
     if (mem != null && mem.isNotEmpty) {
@@ -379,7 +382,7 @@ class BookContentService {
     int? limit,
     int charsPerPage = charsPerPage,
   }) {
-    final cleaned = text.replaceAll(RegExp(r'\r\n?'), '\n').trim();
+    final cleaned = _normalizePdfText(text);
     if (cleaned.isEmpty) return const [];
 
     final chunks = <String>[];
@@ -393,7 +396,7 @@ class BookContentService {
       chunks.add(cleaned.substring(i, end).trim());
       i = end;
       while (i < cleaned.length &&
-          (cleaned[i] == ' ' || cleaned[i] == '\n')) {
+          (cleaned.codeUnitAt(i) == 0x20 || cleaned.codeUnitAt(i) == 0x0A)) {
         i++;
       }
     }
@@ -410,6 +413,143 @@ class BookContentService {
               : chunks[p],
         ),
     ];
+  }
+
+  /// Turns Syncfusion's often word-broken extraction into readable paragraphs.
+  static String _normalizePdfText(String raw) {
+    var text = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    // Join hyphenated line-breaks: "exam-\nple" → "example"
+    text = text.replaceAllMapped(
+      RegExp(r'(\w)-\n(\w)'),
+      (m) => '${m[1]}${m[2]}',
+    );
+
+    final lines = text.split('\n');
+    final nonEmpty = [
+      for (final line in lines)
+        if (line.trim().isNotEmpty) line.trim(),
+    ];
+    if (nonEmpty.isEmpty) return '';
+
+    final avgLen =
+        nonEmpty.map((l) => l.length).reduce((a, b) => a + b) / nonEmpty.length;
+    final shortRatio =
+        nonEmpty.where((l) => l.length <= 24).length / nonEmpty.length;
+
+    // Typical broken extraction: one token/word per line.
+    if (avgLen < 28 || shortRatio > 0.55) {
+      final buf = StringBuffer();
+      for (final line in lines) {
+        final t = line.trim();
+        if (t.isEmpty) {
+          if (!buf.toString().endsWith('\n\n')) buf.write('\n\n');
+          continue;
+        }
+        final soFar = buf.toString();
+        if (soFar.isNotEmpty && !soFar.endsWith('\n')) {
+          // Keep punctuation tight; otherwise insert a space.
+          final prev = soFar[soFar.length - 1];
+          final needsSpace = !RegExp(r'[\(\[\{“"‘]').hasMatch(prev) &&
+              !RegExp(r'^[\)\]\}\.,;:!?\u2019\u201D]').hasMatch(t);
+          if (needsSpace) buf.write(' ');
+        }
+        buf.write(t);
+      }
+      text = buf.toString();
+    } else {
+      text = lines.map((l) => l.trimRight()).join('\n');
+    }
+
+    text = text
+        .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
+        .replaceAll(RegExp(r' *\n *'), '\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+    return text;
+  }
+
+  /// Build clean page text from Syncfusion [TextLine]s (words joined with spaces).
+  static String _textFromLines(List<TextLine> lines) {
+    if (lines.isEmpty) return '';
+    final buf = StringBuffer();
+    double? prevBottom;
+    for (final line in lines) {
+      final words = line.wordCollection;
+      if (words.isEmpty) continue;
+      final lineText = [
+        for (final w in words)
+          if (w.text.trim().isNotEmpty) w.text.trim(),
+      ].join(' ');
+      if (lineText.isEmpty) continue;
+
+      if (buf.isNotEmpty) {
+        final gap = prevBottom == null
+            ? 0.0
+            : (line.bounds.top - prevBottom).abs();
+        final lineHeight = line.bounds.height <= 0 ? 12.0 : line.bounds.height;
+        // Large vertical gap → paragraph break; else soft newline.
+        if (gap > lineHeight * 1.6) {
+          buf.write('\n\n');
+        } else {
+          buf.write('\n');
+        }
+      }
+      buf.write(lineText);
+      prevBottom = line.bounds.bottom;
+    }
+    return _normalizePdfText(buf.toString());
+  }
+
+  /// Pull embedded JPEG/PNG streams from raw PDF bytes.
+  static List<Uint8List> _extractEmbeddedImages(Uint8List pdf) {
+    final out = <Uint8List>[];
+    final seen = <int>{};
+
+    void collect(int startMarker0, int startMarker1, List<int> endMarker) {
+      var i = 0;
+      while (i < pdf.length - 2) {
+        if (pdf[i] == startMarker0 && pdf[i + 1] == startMarker1) {
+          final start = i;
+          var end = -1;
+          for (var j = start + 2; j < pdf.length - endMarker.length; j++) {
+            var match = true;
+            for (var k = 0; k < endMarker.length; k++) {
+              if (pdf[j + k] != endMarker[k]) {
+                match = false;
+                break;
+              }
+            }
+            if (match) {
+              end = j + endMarker.length;
+              break;
+            }
+          }
+          if (end > start) {
+            final len = end - start;
+            // Skip tiny icons / noise.
+            if (len > 2500 && !seen.contains(start)) {
+              seen.add(start);
+              out.add(Uint8List.sublistView(pdf, start, end));
+            }
+            i = end;
+            continue;
+          }
+        }
+        i++;
+      }
+    }
+
+    // JPEG SOI … EOI
+    collect(0xFF, 0xD8, const [0xFF, 0xD9]);
+    // PNG signature … IEND
+    collect(0x89, 0x50, const [
+      0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]);
+
+    // Prefer larger images first (illustrations over icons).
+    out.sort((a, b) => b.length.compareTo(a.length));
+    if (out.length > 40) return out.sublist(0, 40);
+    return out;
   }
 
   static bool _looksLikePdf(Uint8List bytes) {
@@ -462,8 +602,15 @@ class BookContentService {
             BookPage(
               chapter: item['chapter']?.toString() ?? 'Page',
               content: item['content']?.toString() ?? '',
+              imageBytes: [
+                for (final img in (item['images'] is List
+                    ? item['images'] as List
+                    : const []))
+                  if (img is String && img.isNotEmpty)
+                    Uint8List.fromList(base64Decode(img)),
+              ],
             ),
-      ].where((p) => p.content.trim().isNotEmpty).toList();
+      ].where((p) => p.content.trim().isNotEmpty || p.hasImages).toList();
     } catch (_) {
       return null;
     }
@@ -475,7 +622,14 @@ class BookContentService {
       if (file == null) return;
       final payload = [
         for (final p in pages)
-          {'chapter': p.chapter, 'content': p.content},
+          {
+            'chapter': p.chapter,
+            'content': p.content,
+            if (p.imageBytes.isNotEmpty)
+              'images': [
+                for (final img in p.imageBytes) base64Encode(img),
+              ],
+          },
       ];
       await file.writeAsString(jsonEncode(payload), flush: true);
     } catch (_) {}
@@ -528,28 +682,105 @@ List<BookPage> _extractPdfInIsolate(_PdfExtractArgs args) {
         ? pageCount
         : pageCount.clamp(1, args.limit!);
 
-    final buffer = StringBuffer();
     final extractor = PdfTextExtractor(document);
+    final embedded = BookContentService._extractEmbeddedImages(args.bytes);
+    final pages = <BookPage>[];
 
     for (var i = 0; i < maxPdfPages; i++) {
-      final pageText = extractor
-          .extractText(startPageIndex: i, endPageIndex: i)
-          .trim();
-      if (pageText.isEmpty) continue;
-      if (buffer.isNotEmpty) buffer.writeln('\n\n');
-      buffer.writeln(pageText);
+      List<TextLine> lines;
+      try {
+        lines = extractor.extractTextLines(
+          startPageIndex: i,
+          endPageIndex: i,
+        );
+      } catch (_) {
+        lines = const [];
+      }
+
+      var text = BookContentService._textFromLines(lines);
+      if (text.isEmpty) {
+        // Fallback if line extraction fails for this page.
+        try {
+          text = BookContentService._normalizePdfText(
+            extractor
+                .extractText(
+                  startPageIndex: i,
+                  endPageIndex: i,
+                  layoutText: true,
+                )
+                .trim(),
+          );
+        } catch (_) {
+          text = '';
+        }
+      }
+
+      final images = <Uint8List>[];
+      if (i < embedded.length) {
+        images.add(embedded[i]);
+      }
+      // Also attach leftover images onto early pages if few pages / many images.
+      if (i == 0 && embedded.length > maxPdfPages) {
+        for (var j = maxPdfPages; j < embedded.length && j < maxPdfPages + 3; j++) {
+          images.add(embedded[j]);
+        }
+      }
+
+      if (text.isEmpty && images.isEmpty) continue;
+
+      final content = i == 0 && text.isNotEmpty
+          ? '${args.title}\n\nby ${args.author}\n\n$text'
+          : text;
+
+      pages.add(
+        BookPage(
+          chapter: 'Page ${i + 1}',
+          content: content,
+          imageBytes: images,
+        ),
+      );
     }
 
-    final full = buffer.toString().trim();
-    if (full.isEmpty) return const [];
+    // If line-based extraction produced almost nothing, fall back to full-text
+    // reflow pagination (still cleaned).
+    final joinedLen =
+        pages.fold<int>(0, (sum, p) => sum + p.content.trim().length);
+    if (pages.isEmpty || joinedLen < 40) {
+      final buffer = StringBuffer();
+      for (var i = 0; i < maxPdfPages; i++) {
+        try {
+          final pageText = extractor.extractText(
+            startPageIndex: i,
+            endPageIndex: i,
+            layoutText: true,
+          );
+          if (pageText.trim().isEmpty) continue;
+          if (buffer.isNotEmpty) buffer.write('\n\n');
+          buffer.write(pageText);
+        } catch (_) {}
+      }
+      final full = BookContentService._normalizePdfText(buffer.toString());
+      if (full.isEmpty) return pages;
+      final fallback = BookContentService._paginatePlainText(
+        full,
+        title: args.title,
+        author: args.author,
+        limit: args.limit,
+        charsPerPage: args.charsPerPage,
+      );
+      if (fallback.isEmpty) return pages;
+      // Attach images onto fallback pages.
+      return [
+        for (var i = 0; i < fallback.length; i++)
+          BookPage(
+            chapter: fallback[i].chapter,
+            content: fallback[i].content,
+            imageBytes: i < embedded.length ? [embedded[i]] : const [],
+          ),
+      ];
+    }
 
-    return BookContentService._paginatePlainText(
-      full,
-      title: args.title,
-      author: args.author,
-      limit: args.limit,
-      charsPerPage: args.charsPerPage,
-    );
+    return pages;
   } catch (_) {
     return const [];
   } finally {

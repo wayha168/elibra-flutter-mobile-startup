@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:elibra_app/features/auth/presentation/login_page.dart';
 import 'package:elibra_app/features/auth/presentation/register_page.dart';
+import 'package:elibra_app/features/authors/presentation/author_detail_page.dart';
+import 'package:elibra_app/features/authors/presentation/authors_list_page.dart';
 import 'package:elibra_app/features/books/presentation/book_detail_page.dart';
 import 'package:elibra_app/features/books/presentation/book_reader_page.dart';
 import 'package:elibra_app/features/books/presentation/books_list_page.dart';
@@ -13,6 +15,8 @@ class AppRoutes {
   static const register = '/register';
   static const home = '/home';
   static const books = '/books';
+  static const authors = '/authors';
+  static const authorDetail = '/author-detail';
   static const search = '/search';
   static const bookDetail = '/book-detail';
   static const bookReader = '/book-reader';
@@ -41,6 +45,17 @@ class AppRouter {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => const BooksListPage(),
+        );
+      case AppRoutes.authors:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const AuthorsListPage(),
+        );
+      case AppRoutes.authorDetail:
+        final authorId = settings.arguments as String? ?? '';
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => AuthorDetailPage(authorId: authorId),
         );
       case AppRoutes.search:
         return MaterialPageRoute(

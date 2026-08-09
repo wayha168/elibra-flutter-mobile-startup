@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
+import 'package:elibra_app/shared/widgets/author_avatar.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 
@@ -147,7 +148,6 @@ class AuthorBanner extends StatelessWidget {
       [p.brand700, Color.lerp(p.brand500, const Color(0xFF1A2E22), 0.3)!],
     ];
     final colors = gradients[variant % gradients.length];
-    final initial = author.name.isNotEmpty ? author.name[0].toUpperCase() : 'A';
 
     return GestureDetector(
       onTap: onTap,
@@ -188,23 +188,10 @@ class AuthorBanner extends StatelessWidget {
             Positioned(
               right: 8,
               top: 8,
-              child: Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.2),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              child: AuthorAvatar(
+                author: author,
+                size: 48,
+                borderWidth: 1.5,
               ),
             ),
             Column(

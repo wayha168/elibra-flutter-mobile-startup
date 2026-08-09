@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:elibra_app/core/auth/token_store.dart';
+import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
 import 'package:elibra_app/data/models/models.dart';
@@ -21,6 +23,7 @@ class LibraryStore extends ChangeNotifier {
   static const _lastReadKey = 'elibra_last_read_at';
 
   final Set<String> _ownedBookIds = {};
+  final Map<String, Book> _ownedBooks = {};
   final Map<String, int> _progress = {};
   final Map<String, int> _lastReadAt = {};
   bool _subscribed = false;
@@ -34,6 +37,13 @@ class LibraryStore extends ChangeNotifier {
   String? get syncError => _syncError;
 
   Set<String> get ownedBookIds => Set.unmodifiable(_ownedBookIds);
+
+  /// Purchased / unlocked books ready for Library UI (from `/purchases`).
+  List<Book> get ownedBooks {
+    final list = _ownedBooks.values.toList();
+    list.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return list;
+  }
 
   bool canRead(String bookId, {Book? book}) {
     if (_subscribed) return true;
@@ -81,7 +91,7 @@ class LibraryStore extends ChangeNotifier {
     }
   }
 
-  /// Pull owned titles + access flags from the backend.
+  /// Pull owned titles from `GET /purchases` (preferred) / `/library`.
   Future<void> syncFromApi() async {
     if (!TokenStore.instance.hasToken) return;
     if (_syncing) return;
@@ -92,15 +102,39 @@ class LibraryStore extends ChangeNotifier {
 
     try {
       final library = await LibraryApi.instance.fetchLibrary();
-      final ids = library
-          .where((b) => b.hasFullAccess || b.isFree)
-          .map((b) => b.id)
-          .where((id) => id.isNotEmpty)
-          .toSet();
+      final ids = <String>{};
+      final books = <String, Book>{};
+
+      for (final book in library) {
+        if (book.id.isEmpty) continue;
+        final owned = book.copyWith(hasFullAccess: true);
+        ids.add(owned.id);
+        books[owned.id] = owned;
+      }
+
+      // Keep free / full-access catalog titles readable too.
+      for (final book in CatalogStore.instance.books) {
+        if (!(book.hasFullAccess || book.isFree) || book.id.isEmpty) continue;
+        ids.add(book.id);
+        books.putIfAbsent(book.id, () => book);
+      }
+
       _ownedBookIds
         ..clear()
         ..addAll(ids);
+      _ownedBooks
+        ..clear()
+        ..addAll(books);
       await _persistOwned();
+
+      // Defer catalog merge so we never notify during a locked build frame.
+      final toUpsert = books.values.toList();
+      scheduleMicrotask(() {
+        for (final book in toUpsert) {
+          CatalogStore.instance.upsertBook(book, notify: false);
+        }
+        CatalogStore.instance.notifyChanged();
+      });
     } on ApiException catch (e) {
       _syncError = e.message;
     } catch (e) {
@@ -116,10 +150,12 @@ class LibraryStore extends ChangeNotifier {
     var changed = false;
     for (final book in books) {
       if ((book.hasFullAccess || book.isFree) &&
-          !_ownedBookIds.contains(book.id) &&
           book.id.isNotEmpty) {
-        _ownedBookIds.add(book.id);
-        changed = true;
+        if (!_ownedBookIds.contains(book.id)) {
+          _ownedBookIds.add(book.id);
+          changed = true;
+        }
+        _ownedBooks[book.id] = book.copyWith(hasFullAccess: true);
       }
     }
     if (changed) {
@@ -133,6 +169,7 @@ class LibraryStore extends ChangeNotifier {
     _ownedBookIds.add(bookId);
     if (updated != null && updated.id.isNotEmpty) {
       _ownedBookIds.add(updated.id);
+      _ownedBooks[updated.id] = updated.copyWith(hasFullAccess: true);
     }
     await _persistOwned();
     notifyListeners();
@@ -142,6 +179,10 @@ class LibraryStore extends ChangeNotifier {
   Future<void> markOwned(String bookId) async {
     if (bookId.isEmpty || _ownedBookIds.contains(bookId)) return;
     _ownedBookIds.add(bookId);
+    final fromCatalog = CatalogStore.instance.bookById(bookId);
+    if (fromCatalog != null) {
+      _ownedBooks[bookId] = fromCatalog.copyWith(hasFullAccess: true);
+    }
     await _persistOwned();
     notifyListeners();
   }
@@ -180,6 +221,18 @@ class LibraryStore extends ChangeNotifier {
   Future<void> _persistOwned() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_ownedKey, _ownedBookIds.toList());
+  }
+
+  /// Clears purchase/subscription cache when the user signs out.
+  Future<void> clearSessionData() async {
+    _ownedBookIds.clear();
+    _ownedBooks.clear();
+    _subscribed = false;
+    _syncError = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_ownedKey);
+    await prefs.setBool(_subscribedKey, false);
+    notifyListeners();
   }
 
   /// Clears in-memory + prefs state for unit tests.

@@ -36,15 +36,16 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _goHome() {
-    Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.home,
+      (_) => false,
+    );
   }
 
   void _afterAuthSuccess() {
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop(true);
-    } else {
-      _goHome();
-    }
+    // Always land on a fresh home stack so login never leaves a stale
+    // guest route underneath (which forced a second sign-in).
+    _goHome();
   }
 
   Future<void> _signIn() async {

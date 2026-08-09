@@ -2,7 +2,7 @@
 class ApiConstants {
   // Keep trailing slash so relative paths resolve under /api/v1/
   // static const baseUrl = 'https://elibra.skinme.store/v1/';
-  static const baseUrl = 'http://localhost:8000/api/v1/';
+  static const baseUrl = 'https://elibra.skinme.store/api/v1/';
 
   // Auth — no leading slash (avoids Dio dropping /api/v1)
   static const login = 'login';
@@ -17,6 +17,7 @@ class ApiConstants {
   static const categories = 'categories';
   static const images = 'images';
   static const library = 'library';
+  static const purchases = 'purchases';
   static const subscribe = 'subscribe';
   static const unsubscribe = 'unsubscribe';
 
@@ -36,7 +37,13 @@ class ApiConstants {
   static String bookPdf(String id) => '$books/$id/pdf';
 
   /// Allowed FE role names / slugs (case-insensitive).
-  static const userRoleNames = {'user', 'users', 'reader', 'member'};
+  static const userRoleNames = {
+    'user',
+    'users',
+    'reader',
+    'member',
+    'author',
+  };
 
   /// Blocked FE role names (admin / staff cannot use this app).
   static const blockedRoleNames = {

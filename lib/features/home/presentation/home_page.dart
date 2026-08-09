@@ -30,6 +30,7 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _library.addListener(_onChanged);
     _catalog.addListener(_onChanged);
+    AuthApi.instance.addListener(_onChanged);
     _catalog.load();
   }
 
@@ -37,6 +38,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _library.removeListener(_onChanged);
     _catalog.removeListener(_onChanged);
+    AuthApi.instance.removeListener(_onChanged);
     super.dispose();
   }
 
@@ -350,15 +352,9 @@ class _AuthorsForYouCarouselState extends State<AuthorsForYouCarousel> {
       children: [
         SectionHeader(
           title: 'Authors for you',
-          actionLabel: 'Swipe →',
+          actionLabel: 'See all',
           onAction: () {
-            if (authors.length < 2) return;
-            final next = (_index + 1) % authors.length;
-            _pageController.animateToPage(
-              next,
-              duration: const Duration(milliseconds: 420),
-              curve: Curves.easeOutCubic,
-            );
+            Navigator.of(context).pushNamed(AppRoutes.authors);
           },
         ),
         SizedBox(
@@ -418,6 +414,12 @@ class _AuthorsForYouCarouselState extends State<AuthorsForYouCarousel> {
                     child: AuthorBanner(
                       author: authors[index],
                       variant: index,
+                      onTap: () {
+                        Navigator.of(context).pushNamed(
+                          AppRoutes.authorDetail,
+                          arguments: authors[index].id,
+                        );
+                      },
                     ),
                   );
                 },
