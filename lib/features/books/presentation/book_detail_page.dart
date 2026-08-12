@@ -5,12 +5,14 @@ import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/constants/app_spacing.dart';
 import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/library/playlist_store.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
 import 'package:elibra_app/data/api/user_api.dart';
 import 'package:elibra_app/data/models/commerce_models.dart';
 import 'package:elibra_app/data/models/models.dart';
+import 'package:elibra_app/shared/widgets/add_to_playlist_sheet.dart';
 import 'package:elibra_app/shared/widgets/app_toast.dart';
 import 'package:elibra_app/shared/widgets/book_cover.dart';
 import 'package:elibra_app/shared/widgets/buttons.dart';
@@ -32,12 +34,14 @@ class _BookDetailPageState extends State<BookDetailPage> {
   final List<Comment> _comments = [];
   final _library = LibraryStore.instance;
   final _catalog = CatalogStore.instance;
+  final _playlists = PlaylistStore.instance;
   Book? _book;
   bool _loading = true;
   bool _buying = false;
   bool _subscribing = false;
   bool _postingComment = false;
   bool _loadingComments = false;
+  bool _liking = false;
 
   @override
   void initState() {
@@ -64,6 +68,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
       _book = book;
       _loading = false;
     });
+    if (book != null) {
+      await _playlists.syncLiked(book.id, liked: book.userHasLiked);
+    }
     _loadComments();
   }
 
@@ -100,17 +107,37 @@ class _BookDetailPageState extends State<BookDetailPage> {
     try {
       final comment = await BooksApi.instance.postComment(widget.bookId, text);
       if (!mounted) return;
+      final named = comment.userName == 'You' || comment.userName == 'Reader'
+          ? Comment(
+              id: comment.id,
+              bookId: comment.bookId,
+              userName:
+                  AuthApi.instance.currentUser?.displayName ?? comment.userName,
+              body: comment.body,
+              timeAgo: comment.timeAgo,
+            )
+          : comment;
       setState(() {
-        _comments.insert(0, comment);
+        _comments.insert(0, named);
         _commentController.clear();
+        final current = _book;
+        if (current != null) {
+          final next = current.copyWith(
+            commentsCount: (current.commentsCount + 1)
+                .clamp(0, 1 << 30)
+                .toInt(),
+          );
+          _book = next;
+          _catalog.upsertBook(next);
+        }
       });
-      AppToast.success(context, 'Comment posted');
+      AppToast.success(context, context.s.commentPosted);
     } on ApiException catch (e) {
       if (!mounted) return;
       AppToast.error(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Could not post comment');
+      AppToast.error(context, context.s.couldNotPostComment);
     } finally {
       if (mounted) setState(() => _postingComment = false);
     }
@@ -346,17 +373,81 @@ class _BookDetailPageState extends State<BookDetailPage> {
 
   Future<void> _toggleLike(Book book) async {
     if (!_requireAuth()) return;
+    if (_liking) return;
+
+    final nextLiked = !book.userHasLiked;
+    final optimistic = book.copyWith(
+      userHasLiked: nextLiked,
+      likesCount: (book.likesCount + (nextLiked ? 1 : -1))
+          .clamp(0, 1 << 30)
+          .toInt(),
+    );
+    setState(() {
+      _liking = true;
+      _book = optimistic;
+    });
+    _catalog.upsertBook(optimistic);
+    await _playlists.syncLiked(book.id, liked: nextLiked);
+
     try {
       final updated = await CommerceApi.instance.toggleLike(book.id);
-      final refreshed =
-          updated ?? await _catalog.ensureBook(book.id, force: true);
-      if (refreshed != null) {
-        _catalog.upsertBook(refreshed);
-        if (mounted) setState(() => _book = refreshed);
+      Book result = optimistic;
+      if (updated != null) {
+        result = updated.copyWith(
+          userHasLiked: updated.userHasLiked,
+          likesCount: updated.likesCount > 0 || updated.userHasLiked != nextLiked
+              ? updated.likesCount
+              : optimistic.likesCount,
+        );
+        // Some APIs omit user_has_liked — keep optimistic flag when absent-looking.
+        if (!updated.userHasLiked &&
+            updated.likesCount == book.likesCount &&
+            nextLiked) {
+          result = updated.copyWith(
+            userHasLiked: true,
+            likesCount: optimistic.likesCount,
+          );
+        }
+      } else {
+        final refreshed = await _catalog.ensureBook(book.id, force: true);
+        if (refreshed != null) {
+          result = refreshed.copyWith(
+            userHasLiked: refreshed.userHasLiked || nextLiked,
+            likesCount: refreshed.likesCount > 0
+                ? refreshed.likesCount
+                : optimistic.likesCount,
+          );
+        }
       }
+      _catalog.upsertBook(result);
+      await _playlists.syncLiked(book.id, liked: result.userHasLiked);
+      if (mounted) setState(() => _book = result);
     } on ApiException catch (e) {
-      if (mounted) AppToast.error(context, e.message);
+      _catalog.upsertBook(book);
+      await _playlists.syncLiked(book.id, liked: book.userHasLiked);
+      if (mounted) {
+        setState(() => _book = book);
+        AppToast.error(context, e.message);
+      }
+    } catch (_) {
+      _catalog.upsertBook(book);
+      await _playlists.syncLiked(book.id, liked: book.userHasLiked);
+      if (mounted) {
+        setState(() => _book = book);
+        AppToast.error(context, context.s.errorGeneric);
+      }
+    } finally {
+      if (mounted) setState(() => _liking = false);
     }
+  }
+
+  void _openAddToPlaylist(Book book) {
+    if (!_requireAuth()) return;
+    showAddToPlaylistSheet(
+      context,
+      bookId: book.id,
+      bookTitle: book.title,
+    );
   }
 
   Future<void> _openReader(Book book, {bool trial = false}) async {
@@ -514,14 +605,26 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                   runSpacing: 8,
                                   children: [
                                     GestureDetector(
-                                      onTap: () => _toggleLike(book),
+                                      onTap: _liking
+                                          ? null
+                                          : () => _toggleLike(book),
                                       child: _MetaChip(
                                         icon: book.userHasLiked
                                             ? Icons.favorite_rounded
                                             : Icons.favorite_border_rounded,
+                                        iconColor: book.userHasLiked
+                                            ? const Color(0xFFE11D48)
+                                            : null,
                                         label: book.likesCount > 0
                                             ? '${book.likesCount}'
-                                            : 'Like',
+                                            : s.like,
+                                      ),
+                                    ),
+                                    GestureDetector(
+                                      onTap: () => _openAddToPlaylist(book),
+                                      child: _MetaChip(
+                                        icon: Icons.playlist_add_rounded,
+                                        label: s.addToPlaylist,
                                       ),
                                     ),
                                     _MetaChip(
@@ -580,7 +683,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       child: Row(
                         children: [
                           Text(
-                            'Comments',
+                            s.comments,
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
@@ -614,7 +717,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                                 style: TextStyle(
                                     color: p.textPrimary, fontSize: 14),
                                 decoration: InputDecoration(
-                                  hintText: 'Share your thoughts…',
+                                  hintText: s.shareThoughts,
                                   hintStyle: TextStyle(color: p.textMuted),
                                   border: InputBorder.none,
                                   isDense: true,
@@ -662,7 +765,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                         child: Text(
-                          'No comments yet. Be the first.',
+                          s.noCommentsYet,
                           style:
                               TextStyle(color: p.textMuted, fontSize: 13),
                         ),
@@ -817,10 +920,15 @@ class _SliverBox extends StatelessWidget {
 }
 
 class _MetaChip extends StatelessWidget {
-  const _MetaChip({required this.icon, required this.label});
+  const _MetaChip({
+    required this.icon,
+    required this.label,
+    this.iconColor,
+  });
 
   final IconData icon;
   final String label;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -835,7 +943,7 @@ class _MetaChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: p.brand600),
+          Icon(icon, size: 14, color: iconColor ?? p.brand600),
           const SizedBox(width: 4),
           Text(
             label,

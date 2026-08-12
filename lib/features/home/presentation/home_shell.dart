@@ -3,6 +3,7 @@ import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/catalog/catalog_store.dart';
 import 'package:elibra_app/core/l10n/app_strings.dart';
 import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/library/playlist_store.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/features/books/presentation/books_list_page.dart';
@@ -69,17 +70,20 @@ class _LibraryTab extends StatefulWidget {
 class _LibraryTabState extends State<_LibraryTab> {
   final _library = LibraryStore.instance;
   final _catalog = CatalogStore.instance;
+  final _playlists = PlaylistStore.instance;
 
   @override
   void initState() {
     super.initState();
     _library.addListener(_refresh);
     _catalog.addListener(_refresh);
+    _playlists.addListener(_refresh);
     _bootstrap();
   }
 
   Future<void> _bootstrap() async {
     await _catalog.load();
+    if (!_playlists.isLoaded) await _playlists.load();
     await _library.syncFromApi();
   }
 
@@ -87,6 +91,7 @@ class _LibraryTabState extends State<_LibraryTab> {
   void dispose() {
     _library.removeListener(_refresh);
     _catalog.removeListener(_refresh);
+    _playlists.removeListener(_refresh);
     super.dispose();
   }
 
@@ -105,6 +110,48 @@ class _LibraryTabState extends State<_LibraryTab> {
     Navigator.of(context).pushNamed(
       AppRoutes.bookReader,
       arguments: book.id,
+    );
+  }
+
+  Future<void> _createPlaylist() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final p = context.palette;
+        final s = context.s;
+        return AlertDialog(
+          backgroundColor: p.surfaceGlassStrong,
+          title: Text(s.newPlaylist, style: TextStyle(color: p.textPrimary)),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            style: TextStyle(color: p.textPrimary),
+            decoration: InputDecoration(
+              hintText: s.playlistNameHint,
+              hintStyle: TextStyle(color: p.textMuted),
+            ),
+            onSubmitted: (value) => Navigator.pop(context, value.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(s.cancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: Text(s.create, style: TextStyle(color: p.brand600)),
+            ),
+          ],
+        );
+      },
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+    final playlist = await _playlists.create(name: name);
+    if (!mounted) return;
+    Navigator.of(context).pushNamed(
+      AppRoutes.playlistDetail,
+      arguments: playlist.id,
     );
   }
 
@@ -218,6 +265,123 @@ class _LibraryTabState extends State<_LibraryTab> {
                   ),
                 ),
               ),
+            SoftToBox(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.playlists,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _createPlaylist(),
+                      icon: Icon(Icons.add_rounded,
+                          size: 18, color: p.brand600),
+                      label: Text(
+                        s.newPlaylist,
+                        style: TextStyle(
+                          color: p.brand600,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SoftToBox(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Column(
+                  children: [
+                    for (final playlist in _playlists.playlists)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              Navigator.of(context).pushNamed(
+                                AppRoutes.playlistDetail,
+                                arguments: playlist.id,
+                              );
+                            },
+                            child: GlassPanel(
+                              borderRadius: BorderRadius.circular(16),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      color: p.brand100,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      playlist.isLiked
+                                          ? Icons.favorite_rounded
+                                          : Icons.queue_music_rounded,
+                                      color: playlist.isLiked
+                                          ? const Color(0xFFE11D48)
+                                          : p.brand600,
+                                      size: 22,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          playlist.isLiked
+                                              ? s.likedBooks
+                                              : playlist.name,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          s.booksCountLabel(
+                                              playlist.bookCount),
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: p.textMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
             if (_library.isSyncing && purchased.isEmpty)
               const SoftToBox(
                 child: Padding(

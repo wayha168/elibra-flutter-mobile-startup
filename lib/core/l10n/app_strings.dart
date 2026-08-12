@@ -211,6 +211,53 @@ class S {
   String get subscriptionActive =>
       _t('Subscription active · all titles unlocked', 'ការជាវសកម្ម · សៀវភៅទាំងអស់បានដោះសោ');
 
+  // ── Playlists ───────────────────────────────────────────
+  String get playlists => _t('Playlists', 'បញ្ជីចាក់');
+  String get likedBooks => _t('Liked books', 'សៀវភៅដែលចូលចិត្ត');
+  String get addToPlaylist => _t('Add to playlist', 'បន្ថែមទៅបញ្ជី');
+  String get newPlaylist => _t('New playlist', 'បញ្ជីថ្មី');
+  String get create => _t('Create', 'បង្កើត');
+  String get playlistNameHint =>
+      _t('Playlist name', 'ឈ្មោះបញ្ជី');
+  String get noPlaylistsYet => _t(
+        'No playlists yet. Create one below.',
+        'មិនទាន់មានបញ្ជី។ បង្កើតខាងក្រោម។',
+      );
+  String get playlistEmpty => _t(
+        'This playlist is empty. Add books from a book page.',
+        'បញ្ជីនេះទទេ។ បន្ថែមសៀវភៅពីទំព័រសៀវភៅ។',
+      );
+  String get noLikedBooksYet => _t(
+        'No liked books yet. Tap the heart on a book to save it here.',
+        'មិនទាន់មានសៀវភៅចូលចិត្ត។ ចុចបេះដូងលើសៀវភៅដើម្បីរក្សាទុក។',
+      );
+  String get renamePlaylist => _t('Rename playlist', 'ប្តូរឈ្មោះបញ្ជី');
+  String get deletePlaylist => _t('Delete playlist', 'លុបបញ្ជី');
+  String deletePlaylistConfirm(String name) => _km
+      ? 'លុប “$name”? សៀវភៅនឹងមិនត្រូវបានលុបទេ។'
+      : 'Delete “$name”? Books themselves won’t be removed.';
+  String get delete => _t('Delete', 'លុប');
+  String get playlistNotFound =>
+      _t('Playlist not found', 'រកមិនឃើញបញ្ជី');
+  String get removeFromPlaylist =>
+      _t('Remove from playlist', 'ដកចេញពីបញ្ជី');
+  String addedToPlaylist(String name) =>
+      _km ? 'បានបន្ថែមទៅ “$name”' : 'Added to “$name”';
+  String removedFromPlaylist(String name) =>
+      _km ? 'បានដកចេញពី “$name”' : 'Removed from “$name”';
+  String booksCountLabel(int count) => _km
+      ? '$count សៀវភៅ'
+      : (count == 1 ? '1 book' : '$count books');
+  String get comments => _t('Comments', 'មតិ');
+  String get shareThoughts =>
+      _t('Share your thoughts…', 'ចែករំលែកគំនិតរបស់អ្នក…');
+  String get noCommentsYet =>
+      _t('No comments yet. Be the first.', 'មិនទាន់មានមតិ។ ជាអ្នកដំបូង។');
+  String get commentPosted => _t('Comment posted', 'បានផ្ញើមតិ');
+  String get couldNotPostComment =>
+      _t('Could not post comment', 'មិនអាចផ្ញើមតិបាន');
+  String get like => _t('Like', 'ចូលចិត្ត');
+
   // ── Profile ─────────────────────────────────────────────
   String get profile => _t('Profile', 'ប្រវត្តិរូប');
   String get profileDetails => _t('Profile details', 'ព័ត៌មានប្រវត្តិរូប');

@@ -9,6 +9,7 @@ import 'package:elibra_app/features/books/presentation/books_list_page.dart';
 import 'package:elibra_app/features/books/presentation/search_page.dart';
 import 'package:elibra_app/features/home/presentation/home_shell.dart';
 import 'package:elibra_app/features/notifications/presentation/notifications_page.dart';
+import 'package:elibra_app/features/playlists/presentation/playlist_detail_page.dart';
 import 'package:elibra_app/features/profile/presentation/profile_detail_page.dart';
 import 'package:elibra_app/features/support/presentation/support_chat_page.dart';
 
@@ -22,6 +23,7 @@ class AppRoutes {
   static const search = '/search';
   static const bookDetail = '/book-detail';
   static const bookReader = '/book-reader';
+  static const playlistDetail = '/playlist-detail';
   static const profileDetail = '/profile-detail';
   static const notifications = '/notifications';
   static const supportChat = '/support-chat';
@@ -76,6 +78,12 @@ class AppRouter {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => BookDetailPage(bookId: bookId),
+        );
+      case AppRoutes.playlistDetail:
+        final playlistId = settings.arguments as String? ?? '';
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => PlaylistDetailPage(playlistId: playlistId),
         );
       case AppRoutes.profileDetail:
         return MaterialPageRoute(
