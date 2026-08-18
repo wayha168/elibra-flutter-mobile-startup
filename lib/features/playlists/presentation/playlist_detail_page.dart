@@ -28,12 +28,18 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     super.initState();
     _store.addListener(_refresh);
     _catalog.addListener(_refresh);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshPlaylist());
     _bootstrap();
   }
 
   Future<void> _bootstrap() async {
+    await _refreshPlaylist();
+  }
+
+  Future<void> _refreshPlaylist() async {
     if (!_store.isLoaded) await _store.load();
-    await _catalog.load();
+    await _catalog.load(force: true);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -141,8 +147,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(s.playlistNotFound,
-                    style: TextStyle(color: p.textPrimary)),
+                Text(
+                  s.playlistNotFound,
+                  style: TextStyle(color: p.textPrimary),
+                ),
                 TextButton(
                   onPressed: () => Navigator.of(context).maybePop(),
                   child: Text(s.goBack),
@@ -173,8 +181,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                   children: [
                     IconButton(
                       onPressed: () => Navigator.of(context).maybePop(),
-                      icon: Icon(Icons.arrow_back_rounded,
-                          color: p.textPrimary),
+                      icon: Icon(
+                        Icons.arrow_back_rounded,
+                        color: p.textPrimary,
+                      ),
                     ),
                     Expanded(
                       child: Text(
@@ -188,10 +198,17 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         ),
                       ),
                     ),
+                    IconButton(
+                      tooltip: s.refresh,
+                      onPressed: _refreshPlaylist,
+                      icon: Icon(Icons.refresh_rounded, color: p.textPrimary),
+                    ),
                     if (!playlist.isLiked)
                       PopupMenuButton<String>(
-                        icon: Icon(Icons.more_vert_rounded,
-                            color: p.textPrimary),
+                        icon: Icon(
+                          Icons.more_vert_rounded,
+                          color: p.textPrimary,
+                        ),
                         onSelected: (value) {
                           if (value == 'rename') _rename(playlist);
                           if (value == 'delete') _delete(playlist);
@@ -244,8 +261,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                         itemCount: books.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: 10),
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final book = books[index];
                           return Dismissible(
@@ -255,8 +271,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                               alignment: Alignment.centerRight,
                               padding: const EdgeInsets.only(right: 20),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFE11D48)
-                                    .withValues(alpha: 0.15),
+                                color: const Color(
+                                  0xFFE11D48,
+                                ).withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: const Icon(
@@ -284,8 +301,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                         book: book,
                                         width: 56,
                                         height: 78,
-                                        borderRadius:
-                                            BorderRadius.circular(10),
+                                        borderRadius: BorderRadius.circular(10),
                                         iconSize: 22,
                                       ),
                                       const SizedBox(width: 12),

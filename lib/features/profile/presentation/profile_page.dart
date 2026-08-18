@@ -98,17 +98,11 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _resume(Book book) {
-    Navigator.of(context).pushNamed(
-      AppRoutes.bookReader,
-      arguments: book.id,
-    );
+    Navigator.of(context).pushNamed(AppRoutes.bookReader, arguments: book.id);
   }
 
   void _openBook(Book book) {
-    Navigator.of(context).pushNamed(
-      AppRoutes.bookDetail,
-      arguments: book.id,
-    );
+    Navigator.of(context).pushNamed(AppRoutes.bookDetail, arguments: book.id);
   }
 
   Future<void> _subscribe() async {
@@ -173,8 +167,9 @@ class _ProfilePageState extends State<ProfilePage> {
       for (final book in _library.purchasedBooks)
         _catalog.bookById(book.id) ?? book,
     ];
-    final ownedOnly =
-        purchased.isNotEmpty ? purchased : ownedById.values.toList();
+    final ownedOnly = purchased.isNotEmpty
+        ? purchased
+        : ownedById.values.toList();
     final readBooks = <Book>[];
     for (final id in _library.recentlyReadIds) {
       final book = _catalog.bookById(id) ?? ownedById[id];
@@ -208,19 +203,36 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: s.refresh,
-                    onPressed: _loadingProfile ? null : () => _refreshFromApi(),
-                    icon: _loadingProfile
-                        ? SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: p.brand600,
-                            ),
-                          )
-                        : Icon(Icons.refresh_rounded, color: p.textSecondary),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: s.refresh,
+                        onPressed: _loadingProfile
+                            ? null
+                            : () => _refreshFromApi(),
+                        icon: _loadingProfile
+                            ? SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: p.brand600,
+                                ),
+                              )
+                            : Icon(
+                                Icons.refresh_rounded,
+                                color: p.textSecondary,
+                              ),
+                      ),
+                      IconButton(
+                        tooltip: s.signOut,
+                        onPressed: _logout,
+                        icon: Icon(
+                          Icons.logout_rounded,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -303,10 +315,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           ],
                         ),
                       ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: p.textMuted,
-                      ),
+                      Icon(Icons.chevron_right_rounded, color: p.textMuted),
                     ],
                   ),
                 ),
@@ -354,7 +363,10 @@ class _ProfilePageState extends State<ProfilePage> {
                 child: Column(
                   children: [
                     ListTile(
-                      leading: Icon(Icons.person_outline_rounded, color: p.brand600),
+                      leading: Icon(
+                        Icons.person_outline_rounded,
+                        color: p.brand600,
+                      ),
                       title: Text(
                         s.profileDetails,
                         style: TextStyle(
@@ -366,12 +378,18 @@ class _ProfilePageState extends State<ProfilePage> {
                         s.viewAccountInfo,
                         style: TextStyle(color: p.textMuted, fontSize: 12),
                       ),
-                      trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: p.textMuted,
+                      ),
                       onTap: _openDetails,
                     ),
                     Divider(height: 1, color: p.borderSoft),
                     ListTile(
-                      leading: Icon(Icons.notifications_outlined, color: p.brand600),
+                      leading: Icon(
+                        Icons.notifications_outlined,
+                        color: p.brand600,
+                      ),
                       title: Text(
                         s.notifications,
                         style: TextStyle(
@@ -379,13 +397,20 @@ class _ProfilePageState extends State<ProfilePage> {
                           color: p.textPrimary,
                         ),
                       ),
-                      trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
-                      onTap: () => Navigator.of(context)
-                          .pushNamed(AppRoutes.notifications),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: p.textMuted,
+                      ),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).pushNamed(AppRoutes.notifications),
                     ),
                     Divider(height: 1, color: p.borderSoft),
                     ListTile(
-                      leading: Icon(Icons.support_agent_rounded, color: p.brand600),
+                      leading: Icon(
+                        Icons.support_agent_rounded,
+                        color: p.brand600,
+                      ),
                       title: Text(
                         s.supportChat,
                         style: TextStyle(
@@ -397,14 +422,20 @@ class _ProfilePageState extends State<ProfilePage> {
                         s.messageAdmin,
                         style: TextStyle(color: p.textMuted, fontSize: 12),
                       ),
-                      trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
-                      onTap: () => Navigator.of(context)
-                          .pushNamed(AppRoutes.supportChat),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: p.textMuted,
+                      ),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).pushNamed(AppRoutes.supportChat),
                     ),
                     Divider(height: 1, color: p.borderSoft),
                     ListTile(
-                      leading: Icon(Icons.workspace_premium_outlined,
-                          color: p.brand600),
+                      leading: Icon(
+                        Icons.workspace_premium_outlined,
+                        color: p.brand600,
+                      ),
                       title: Text(
                         _library.isSubscribed
                             ? s.subscriptionActiveShort
@@ -421,18 +452,6 @@ class _ProfilePageState extends State<ProfilePage> {
                         style: TextStyle(color: p.textMuted, fontSize: 12),
                       ),
                       onTap: _library.isSubscribed ? null : _subscribe,
-                    ),
-                    Divider(height: 1, color: p.borderSoft),
-                    ListTile(
-                      leading: Icon(Icons.logout_rounded, color: p.brand600),
-                      title: Text(
-                        s.signOut,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      onTap: _logout,
                     ),
                   ],
                 ),
