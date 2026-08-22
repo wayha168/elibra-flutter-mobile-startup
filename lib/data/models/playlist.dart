@@ -1,6 +1,4 @@
-/// User-curated book list (playlist).
-///
-/// [isLiked] marks the system “Liked” list that tracks hearted books.
+
 class Playlist {
   const Playlist({
     required this.id,

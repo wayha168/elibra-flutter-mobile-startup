@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:elibra_app/app/router.dart';
 import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/l10n/app_strings.dart';
@@ -12,6 +12,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
+
+  static bool initializeGoogleSignIn = true;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -34,6 +36,11 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _initGoogle() async {
+    if (!LoginPage.initializeGoogleSignIn) {
+      _googleReady = true;
+      return;
+    }
+
     try {
       final clientId = await AuthApi.instance.fetchGoogleClientId();
       await GoogleSignIn.instance.initialize(
@@ -54,10 +61,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _goHome() {
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      AppRoutes.home,
-      (_) => false,
-    );
+    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.home, (_) => false);
   }
 
   Future<void> _signIn() async {
@@ -147,8 +151,9 @@ class _LoginPageState extends State<LoginPage> {
               return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                 child: ConstrainedBox(
-                  constraints:
-                      BoxConstraints(minHeight: constraints.maxHeight - 28),
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 28,
+                  ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -173,10 +178,7 @@ class _LoginPageState extends State<LoginPage> {
                       Text(
                         s.tagline,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: p.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 13, color: p.textSecondary),
                       ),
                       const SizedBox(height: 18),
                       GlassPanel(
@@ -239,10 +241,7 @@ class _LoginPageState extends State<LoginPage> {
                                 onPressed: busy
                                     ? null
                                     : () {
-                                        AppToast.info(
-                                          context,
-                                          s.resetLinkSent,
-                                        );
+                                        AppToast.info(context, s.resetLinkSent);
                                       },
                                 style: TextButton.styleFrom(
                                   foregroundColor: p.brand600,
@@ -290,8 +289,9 @@ class _LoginPageState extends State<LoginPage> {
                               onTap: busy
                                   ? null
                                   : () {
-                                      Navigator.of(context)
-                                          .pushNamed(AppRoutes.register);
+                                      Navigator.of(
+                                        context,
+                                      ).pushNamed(AppRoutes.register);
                                     },
                               child: Text.rich(
                                 TextSpan(
