@@ -4,5 +4,6 @@
   "[dart]": {
     "editor.formatOnSave": true,
     "editor.formatOnType": true
-  }
+  },
+  "java.compile.nullAnalysis.mode": "automatic"
 }

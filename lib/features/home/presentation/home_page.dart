@@ -11,7 +11,7 @@ import 'package:elibra_app/core/theme/theme_controller.dart';
 import 'package:elibra_app/data/models/models.dart';
 import 'package:elibra_app/shared/widgets/books_swipe_carousel.dart';
 import 'package:elibra_app/shared/widgets/continue_reading_card.dart';
-import 'package:elibra_app/shared/widgets/glass.dart';
+import 'package:elibra_app/shared/widgets/frog_reader.dart';
 import 'package:elibra_app/shared/widgets/home_widgets.dart';
 import 'package:elibra_app/shared/widgets/mouse_drag_scroll.dart';
 import 'package:elibra_app/shared/widgets/promotion_dialog.dart';
@@ -152,24 +152,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openBook(Book book) {
-    Navigator.of(context).pushNamed(
-      AppRoutes.bookDetail,
-      arguments: book.id,
-    );
+    Navigator.of(context).pushNamed(AppRoutes.bookDetail, arguments: book.id);
   }
 
   void _resumeBook(Book book) {
-    Navigator.of(context).pushNamed(
-      AppRoutes.bookReader,
-      arguments: book.id,
-    );
+    Navigator.of(context).pushNamed(AppRoutes.bookReader, arguments: book.id);
   }
 
   /// Prefer catalog copy so covers / image_id match the rest of the app.
   Book _withCover(Book book) => _catalog.bookById(book.id) ?? book;
 
-  List<Book> _withCovers(List<Book> books) =>
-      [for (final b in books) _withCover(b)];
+  List<Book> _withCovers(List<Book> books) => [
+    for (final b in books) _withCover(b),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -185,13 +180,11 @@ class _HomePageState extends State<HomePage> {
       byBuys.isNotEmpty
           ? byBuys
           : (_feeds.topSelling.isNotEmpty
-              ? _feeds.topSelling
-              : books.take(8).toList()),
+                ? _feeds.topSelling
+                : books.take(8).toList()),
     );
     final popular = _withCovers(
-      _feeds.popular.isNotEmpty
-          ? _feeds.popular
-          : books.take(10).toList(),
+      _feeds.popular.isNotEmpty ? _feeds.popular : books.take(10).toList(),
     );
     final recommended = _withCovers(
       _feeds.recommended.isNotEmpty
@@ -230,7 +223,7 @@ class _HomePageState extends State<HomePage> {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                 child: Row(
                   children: [
-                    const AppLogoMark(size: 42),
+                    const ReadingFrogCharacter(size: 48, compact: true),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -257,8 +250,9 @@ class _HomePageState extends State<HomePage> {
                     ),
                     GestureDetector(
                       onTap: () {
-                        Navigator.of(context)
-                            .pushNamed(AppRoutes.notifications);
+                        Navigator.of(
+                          context,
+                        ).pushNamed(AppRoutes.notifications);
                       },
                       child: Container(
                         width: 42,
@@ -280,11 +274,13 @@ class _HomePageState extends State<HomePage> {
                     GestureDetector(
                       onTap: () {
                         if (AuthApi.instance.isLoggedIn) {
-                          Navigator.of(context)
-                              .pushNamed(AppRoutes.profileDetail);
+                          Navigator.of(
+                            context,
+                          ).pushNamed(AppRoutes.profileDetail);
                         } else {
-                          Navigator.of(context)
-                              .pushReplacementNamed(AppRoutes.login);
+                          Navigator.of(
+                            context,
+                          ).pushReplacementNamed(AppRoutes.login);
                         }
                       },
                       child: Container(
@@ -323,7 +319,9 @@ class _HomePageState extends State<HomePage> {
               const SoftToBox(
                 child: Padding(
                   padding: EdgeInsets.all(40),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
               )
             else if (_catalog.error != null && !_catalog.loaded)
@@ -379,9 +377,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
               if (!filtering && authors.isNotEmpty)
-                SoftToBox(
-                  child: AuthorsForYouCarousel(authors: authors),
-                ),
+                SoftToBox(child: AuthorsForYouCarousel(authors: authors)),
               if (!filtering)
                 SoftToBox(
                   child: Padding(
@@ -400,10 +396,9 @@ class _HomePageState extends State<HomePage> {
                     SectionHeader(
                       title: s.exploreCategories,
                       actionLabel: s.seeAll,
-                      onAction: () => Navigator.of(context).pushNamed(
-                        AppRoutes.books,
-                        arguments: _category,
-                      ),
+                      onAction: () => Navigator.of(
+                        context,
+                      ).pushNamed(AppRoutes.books, arguments: _category),
                     ),
                     CategoryChips(
                       categories: categories,
@@ -434,10 +429,9 @@ class _HomePageState extends State<HomePage> {
                       autoPlay: true,
                       badgeFor: (_, i) => i < 3 ? '#${i + 1}' : null,
                       onBookTap: _openBook,
-                      onAction: () => Navigator.of(context).pushNamed(
-                        AppRoutes.books,
-                        arguments: _category,
-                      ),
+                      onAction: () => Navigator.of(
+                        context,
+                      ).pushNamed(AppRoutes.books, arguments: _category),
                     ),
                   ),
                 ),
@@ -456,15 +450,12 @@ class _HomePageState extends State<HomePage> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: BooksSwipeCarousel(
-                    title: filtering
-                        ? '$_category ${s.picks}'
-                        : s.popularBooks,
+                    title: filtering ? '$_category ${s.picks}' : s.popularBooks,
                     books: filtering ? categoryPicks : popular,
                     actionLabel: s.seeAll,
-                    onAction: () => Navigator.of(context).pushNamed(
-                      AppRoutes.books,
-                      arguments: _category,
-                    ),
+                    onAction: () => Navigator.of(
+                      context,
+                    ).pushNamed(AppRoutes.books, arguments: _category),
                     onBookTap: _openBook,
                   ),
                 ),
@@ -574,7 +565,8 @@ class _AuthorsForYouCarouselState extends State<AuthorsForYouCarousel> {
                       var opacity = 1.0;
                       if (_pageController.hasClients &&
                           _pageController.position.haveDimensions) {
-                        final page = _pageController.page ??
+                        final page =
+                            _pageController.page ??
                             _pageController.initialPage.toDouble();
                         final distance = (page - index).abs().clamp(0.0, 1.0);
                         scale = 1.0 - (distance * 0.08);
@@ -594,10 +586,7 @@ class _AuthorsForYouCarouselState extends State<AuthorsForYouCarousel> {
                         child: Transform.scale(
                           scale: scale,
                           alignment: Alignment.center,
-                          child: Opacity(
-                            opacity: opacity,
-                            child: child,
-                          ),
+                          child: Opacity(opacity: opacity, child: child),
                         ),
                       );
                     },

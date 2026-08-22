@@ -11,6 +11,7 @@ import 'package:elibra_app/features/home/presentation/home_page.dart';
 import 'package:elibra_app/shared/widgets/app_toast.dart';
 import 'package:elibra_app/shared/widgets/books_swipe_carousel.dart';
 import 'package:elibra_app/shared/widgets/continue_reading_card.dart';
+import 'package:elibra_app/shared/widgets/frog_reader.dart';
 import 'package:elibra_app/shared/widgets/glass.dart';
 import 'package:elibra_app/shared/widgets/theme_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -194,13 +195,23 @@ class _ProfilePageState extends State<ProfilePage> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      s.profile,
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
+                    child: Row(
+                      children: [
+                        const ReadingFrogCharacter(size: 44, compact: true),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            s.profile,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Row(

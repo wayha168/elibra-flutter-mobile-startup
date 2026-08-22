@@ -8,12 +8,14 @@ import 'package:elibra_app/features/books/presentation/book_reader_page.dart';
 import 'package:elibra_app/features/books/presentation/books_list_page.dart';
 import 'package:elibra_app/features/books/presentation/search_page.dart';
 import 'package:elibra_app/features/home/presentation/home_shell.dart';
+import 'package:elibra_app/features/intro/presentation/first_access_intro_page.dart';
 import 'package:elibra_app/features/notifications/presentation/notifications_page.dart';
 import 'package:elibra_app/features/playlists/presentation/playlist_detail_page.dart';
 import 'package:elibra_app/features/profile/presentation/profile_detail_page.dart';
 import 'package:elibra_app/features/support/presentation/support_chat_page.dart';
 
 class AppRoutes {
+  static const intro = '/intro';
   static const login = '/login';
   static const register = '/register';
   static const home = '/home';
@@ -34,6 +36,11 @@ class AppRouter {
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
+      case AppRoutes.intro:
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const FirstAccessIntroPage(),
+        );
       case AppRoutes.login:
         return MaterialPageRoute(
           settings: settings,

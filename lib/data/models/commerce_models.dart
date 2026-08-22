@@ -159,9 +159,7 @@ class BuyResult {
         json['has_full_access'] == true;
 
     return BuyResult(
-      book: book == null
-          ? null
-          : book.copyWith(hasFullAccess: already || book.hasFullAccess),
+      book: book?.copyWith(hasFullAccess: already || book.hasFullAccess),
       checkoutUrl: str(json['checkout_url'] ??
           json['url'] ??
           json['stripe_checkout_url'] ??
