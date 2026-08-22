@@ -324,6 +324,15 @@ class S {
   String get purchaseFailed =>
       _t('Purchase failed. Try again.', 'ការទិញបរាជ័យ។ សូមព្យាយាមម្តងទៀត។');
   String get readNow => _t('Read now', 'អានឥឡូវ');
+  String get saveOffline => _t('Save offline', 'រក្សាទុកអានក្រៅបណ្ដាញ');
+  String get savedOffline => _t('Saved for offline reading', 'បានរក្សាទុកសម្រាប់អានក្រៅបណ្ដាញ');
+  String get savingOffline => _t('Saving offline…', 'កំពុងរក្សាទុកក្រៅបណ្ដាញ…');
+  String get offlineReady => _t('Offline ready', 'អានក្រៅបណ្ដាញបាន');
+  String get offlineSaveFailed =>
+      _t('Could not save offline. Try again.', 'មិនអាចរក្សាទុកក្រៅបណ្ដាញបាន។ សូមព្យាយាមម្តងទៀត។');
+  String get startReadingQuestion =>
+      _t('This book is unlocked. What would you like to do?', 'សៀវភៅនេះបានដោះសោ។ តើអ្នកចង់ធ្វើអ្វី?');
+  String get stayHere => _t('Stay here', 'នៅទីនេះ');
   String continuePage(int page) =>
       _km ? 'បន្ត · ទំព័រ $page' : 'Continue · page $page';
   String get readTrial => _t('Read trial', 'អានសាកល្បង');

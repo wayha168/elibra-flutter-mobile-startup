@@ -81,6 +81,7 @@ class _ElibraAppState extends State<ElibraApp> {
             final khmer = _localeController.isKhmer;
             _syncSystemUi(palette.isDark);
             return MaterialApp(
+              key: ValueKey(_ready),
               title: khmer ? 'អ៊ី-លីប្រា' : 'E-Libra',
               debugShowCheckedModeBanner: false,
               navigatorKey: AppRouter.navigatorKey,

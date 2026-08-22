@@ -8,6 +8,7 @@ import 'package:elibra_app/core/library/library_store.dart';
 import 'package:elibra_app/core/library/playlist_store.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
 import 'package:elibra_app/core/theme/theme_controller.dart';
+import 'package:elibra_app/data/api/book_content_service.dart';
 import 'package:elibra_app/data/api/resource_api.dart';
 import 'package:elibra_app/data/api/user_api.dart';
 import 'package:elibra_app/data/models/commerce_models.dart';
@@ -39,6 +40,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
   bool _loading = true;
   bool _buying = false;
   bool _subscribing = false;
+  bool _savingOffline = false;
+  bool _offlineReady = false;
   bool _postingComment = false;
   bool _loadingComments = false;
   bool _liking = false;
@@ -70,6 +73,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
     });
     if (book != null) {
       await _playlists.syncLiked(book.id, liked: book.userHasLiked);
+      await _refreshOfflineState(book);
     }
     _loadComments();
   }
@@ -96,6 +100,17 @@ class _BookDetailPageState extends State<BookDetailPage> {
     setState(() {
       _book = _catalog.bookById(widget.bookId) ?? _book;
     });
+    final book = _book;
+    if (book != null && _library.canRead(book.id, book: book)) {
+      // ignore: unawaited_futures
+      _refreshOfflineState(book);
+    }
+  }
+
+  Future<void> _refreshOfflineState(Book book) async {
+    final ready = await BookContentService.instance.hasOfflineCopy(book);
+    if (!mounted) return;
+    setState(() => _offlineReady = ready);
   }
 
   Future<void> _postComment() async {
@@ -244,6 +259,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
         context,
         result.alreadyOwned ? s.alreadyInLibrary : s.addedToLibrary,
       );
+      await _refreshOfflineState(_book!);
+      if (!mounted) return;
+      await _showUnlockedActions(_book!);
     } on ApiException catch (e) {
       if (!mounted) return;
       AppToast.error(context, e.message);
@@ -359,6 +377,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
         await AuthApi.instance.me();
         if (!mounted) return;
         AppToast.success(context, s.subscriptionActiveShort);
+        await _refreshOfflineState(book);
+        if (!mounted) return;
+        await _showUnlockedActions(book);
       }
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -472,6 +493,96 @@ class _BookDetailPageState extends State<BookDetailPage> {
           ? {'bookId': book.id, 'trial': true}
           : book.id,
     );
+  }
+
+  Future<void> _saveOffline(Book book) async {
+    if (!_requireAuth()) return;
+    if (!_library.canRead(book.id, book: book) || _savingOffline) return;
+
+    setState(() => _savingOffline = true);
+    AppToast.loading(context, context.s.savingOffline);
+    try {
+      final ok = await BookContentService.instance.cacheForOffline(book);
+      if (!mounted) return;
+      setState(() => _offlineReady = ok);
+      if (ok) {
+        AppToast.success(context, context.s.savedOffline);
+      } else {
+        AppToast.error(context, context.s.offlineSaveFailed);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(context, context.s.offlineSaveFailed);
+    } finally {
+      if (mounted) setState(() => _savingOffline = false);
+    }
+  }
+
+  Future<void> _showUnlockedActions(Book book) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final sheet = context.s;
+        final p = context.palette;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            decoration: BoxDecoration(
+              color: p.isDark ? p.surfaceGlassStrong : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: p.borderGlass),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  book.title,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  sheet.startReadingQuestion,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.4,
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                AppButton(
+                  label: sheet.readNow,
+                  onPressed: () => Navigator.of(context).pop('read'),
+                ),
+                const SizedBox(height: 8),
+                AppButton(
+                  label: sheet.saveOffline,
+                  variant: AppButtonVariant.outline,
+                  onPressed: () => Navigator.of(context).pop('offline'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(sheet.stayHere),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    if (choice == 'read') {
+      await _openReader(book);
+    } else if (choice == 'offline') {
+      await _saveOffline(book);
+    }
   }
 
   @override
@@ -854,12 +965,28 @@ class _BookDetailPageState extends State<BookDetailPage> {
                     borderRadius: BorderRadius.circular(20),
                     padding: const EdgeInsets.all(12),
                     child: unlocked
-                        ? AppButton(
-                            label: _library.hasProgress(book.id)
-                                ? s.continuePage(
-                                    _library.displayPageFor(book.id))
-                                : s.readNow,
-                            onPressed: () => _openReader(book),
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppButton(
+                                label: _library.hasProgress(book.id)
+                                    ? s.continuePage(
+                                        _library.displayPageFor(book.id))
+                                    : s.readNow,
+                                onPressed: () => _openReader(book),
+                              ),
+                              const SizedBox(height: 10),
+                              AppButton(
+                                label: _offlineReady
+                                    ? s.offlineReady
+                                    : s.saveOffline,
+                                variant: AppButtonVariant.outline,
+                                loading: _savingOffline,
+                                onPressed: _offlineReady
+                                    ? null
+                                    : () => _saveOffline(book),
+                              ),
+                            ],
                           )
                         : Column(
                             mainAxisSize: MainAxisSize.min,

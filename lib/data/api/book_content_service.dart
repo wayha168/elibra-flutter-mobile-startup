@@ -66,6 +66,21 @@ class BookContentService {
     }
   }
 
+  Future<bool> hasOfflineCopy(Book book, {bool trial = false}) async {
+    final limit = trial ? book.pages.clamp(1, 40) : null;
+    final cacheKey =
+        '$cacheVersion|${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
+    final pages = await _readDiskCache(cacheKey);
+    if (pages != null && pages.isNotEmpty) return true;
+    final pdf = await _readPdfBytes(book.id);
+    return pdf != null && _looksLikePdf(pdf);
+  }
+
+  Future<bool> cacheForOffline(Book book) async {
+    final pages = await loadPages(book);
+    return pages.isNotEmpty && await hasOfflineCopy(book);
+  }
+
   /// Public helpers for unit tests / offline tooling.
   static List<BookPage> pagesFromPlainText(
     String text, {
