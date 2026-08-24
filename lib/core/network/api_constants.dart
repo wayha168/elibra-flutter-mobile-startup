@@ -24,6 +24,7 @@ class ApiConstants {
 
   // ── Catalog (public) ───────────────────────────────────────────
   static const books = 'books';
+  static const playlists = 'playlists';
   static const authors = 'authors';
   static const categories = 'categories';
   static const images = 'images';
@@ -64,15 +65,11 @@ class ApiConstants {
   static String bookRead(String id) => '$books/$id/read';
   static String bookDownload(String id) => '$books/$id/download';
   static String bookPdf(String id) => '$books/$id/pdf';
+  static String playlist(String id) => '$playlists/$id';
+  static String playlistBooks(String id) => '$playlists/$id/books';
 
   /// Allowed FE role names / slugs (case-insensitive).
-  static const userRoleNames = {
-    'user',
-    'users',
-    'reader',
-    'member',
-    'author',
-  };
+  static const userRoleNames = {'user', 'users', 'reader', 'member', 'author'};
 
   /// Blocked FE role names (admin / staff cannot use this app).
   static const blockedRoleNames = {

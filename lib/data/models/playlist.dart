@@ -1,4 +1,3 @@
-
 class Playlist {
   const Playlist({
     required this.id,
@@ -18,11 +17,7 @@ class Playlist {
 
   bool contains(String bookId) => bookIds.contains(bookId);
 
-  Playlist copyWith({
-    String? name,
-    List<String>? bookIds,
-    int? updatedAtMs,
-  }) {
+  Playlist copyWith({String? name, List<String>? bookIds, int? updatedAtMs}) {
     return Playlist(
       id: id,
       name: name ?? this.name,
@@ -33,12 +28,12 @@ class Playlist {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'book_ids': bookIds,
-        'updated_at_ms': updatedAtMs,
-        'is_liked': isLiked,
-      };
+    'id': id,
+    'name': name,
+    'book_ids': bookIds,
+    'updated_at_ms': updatedAtMs,
+    'is_liked': isLiked,
+  };
 
   factory Playlist.fromJson(Map<String, dynamic> json) {
     final rawIds = json['book_ids'] ?? json['bookIds'] ?? const [];
@@ -47,6 +42,14 @@ class Playlist {
       for (final id in rawIds) {
         final s = id?.toString() ?? '';
         if (s.isNotEmpty) ids.add(s);
+      }
+    }
+    final rawBooks = json['books'];
+    if (rawBooks is List) {
+      for (final book in rawBooks) {
+        final id = book is Map ? book['id'] : book;
+        final s = id?.toString() ?? '';
+        if (s.isNotEmpty && !ids.contains(s)) ids.add(s);
       }
     }
     return Playlist(

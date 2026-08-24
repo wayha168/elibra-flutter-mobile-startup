@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:elibra_app/core/auth/auth_api.dart';
 import 'package:elibra_app/core/network/api_client.dart';
 import 'package:elibra_app/core/network/api_constants.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
@@ -33,8 +34,9 @@ class BookContentService {
     void Function(List<BookPage> pages)? onProgress,
   }) async {
     final limit = maxPages ?? (trial ? book.pages.clamp(1, 40) : null);
+    final accountKey = _accountCacheKey;
     final cacheKey =
-        '$cacheVersion|${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
+      '$cacheVersion|$accountKey|${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
 
     final mem = _memoryPages[cacheKey];
     if (mem != null && mem.isNotEmpty) {
@@ -68,8 +70,9 @@ class BookContentService {
 
   Future<bool> hasOfflineCopy(Book book, {bool trial = false}) async {
     final limit = trial ? book.pages.clamp(1, 40) : null;
+    final accountKey = _accountCacheKey;
     final cacheKey =
-        '$cacheVersion|${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
+      '$cacheVersion|$accountKey|${book.id}|${limit ?? 'full'}|${trial ? 't' : 'f'}';
     final pages = await _readDiskCache(cacheKey);
     if (pages != null && pages.isNotEmpty) return true;
     final pdf = await _readPdfBytes(book.id);
@@ -79,6 +82,12 @@ class BookContentService {
   Future<bool> cacheForOffline(Book book) async {
     final pages = await loadPages(book);
     return pages.isNotEmpty && await hasOfflineCopy(book);
+  }
+
+  String get _accountCacheKey {
+    final accountId = AuthApi.instance.currentUser?.id.trim();
+    if (accountId == null || accountId.isEmpty) return 'guest';
+    return accountId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
   }
 
   /// Public helpers for unit tests / offline tooling.
@@ -576,7 +585,11 @@ class BookContentService {
     if (kIsWeb) return null;
     try {
       final root = await getApplicationSupportDirectory();
-      final dir = Directory('${root.path}/book_content');
+        final accountId = AuthApi.instance.currentUser?.id.trim();
+        final accountKey = accountId == null || accountId.isEmpty
+          ? 'guest'
+          : accountId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final dir = Directory('${root.path}/book_content/$accountKey');
       if (!await dir.exists()) await dir.create(recursive: true);
       return dir;
     } catch (_) {

@@ -12,7 +12,9 @@ Future<void> main() async {
   await TokenStore.instance.load();
   await AuthApi.instance.loadSession();
   await LibraryStore.instance.load();
-  await PlaylistStore.instance.load();
+  await PlaylistStore.instance.load(
+    accountId: AuthApi.instance.currentUser?.id,
+  );
   // Fire-and-forget so cold start isn't blocked on API; pages listen for updates.
   CatalogStore.instance.load();
   SystemChrome.setSystemUIOverlayStyle(

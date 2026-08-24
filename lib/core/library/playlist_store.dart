@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:elibra_app/data/models/playlist.dart';
+import 'package:elibra_app/data/api/playlist_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,7 @@ class PlaylistStore extends ChangeNotifier {
 
   final List<Playlist> _playlists = [];
   bool _loaded = false;
+  String? _accountId;
 
   bool get isLoaded => _loaded;
 
@@ -52,9 +54,14 @@ class PlaylistStore extends ChangeNotifier {
     ];
   }
 
-  Future<void> load() async {
+  Future<void> load({String? accountId, bool force = false}) async {
+    if (_loaded && !force && _accountId == accountId) return;
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
+    _accountId = accountId;
+    final storageKey = accountId == null || accountId.isEmpty
+        ? '${_storageKey}_guest'
+        : '${_storageKey}_${_safeKey(accountId)}';
+    final raw = prefs.getString(storageKey);
     _playlists.clear();
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -72,9 +79,24 @@ class PlaylistStore extends ChangeNotifier {
       }
     }
     _ensureLiked();
+    if (_accountId != null && _accountId!.isNotEmpty) {
+      try {
+        final remote = await PlaylistApi.instance.fetchPlaylists();
+        _playlists
+          ..clear()
+          ..addAll(remote);
+        _ensureLiked();
+        await _persist();
+      } catch (_) {
+        // Keep the account cache available when the API is offline or absent.
+      }
+    }
     _loaded = true;
     notifyListeners();
   }
+
+  static String _safeKey(String value) =>
+      value.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
 
   void _ensureLiked() {
     final hasLiked = _playlists.any((p) => p.isLiked || p.id == likedId);
@@ -111,17 +133,28 @@ class PlaylistStore extends ChangeNotifier {
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
     final payload = jsonEncode([for (final p in _playlists) p.toJson()]);
-    await prefs.setString(_storageKey, payload);
+    final storageKey = _accountId == null || _accountId!.isEmpty
+        ? '${_storageKey}_guest'
+        : '${_storageKey}_${_safeKey(_accountId!)}';
+    await prefs.setString(storageKey, payload);
   }
 
   Future<Playlist> create({required String name}) async {
     final trimmed = name.trim();
-    final playlist = Playlist(
+    var playlist = Playlist(
       id: 'pl-${DateTime.now().millisecondsSinceEpoch}',
       name: trimmed.isEmpty ? 'My playlist' : trimmed,
       bookIds: const [],
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
+    if (_accountId != null && _accountId!.isNotEmpty) {
+      try {
+        final remote = await PlaylistApi.instance.create(playlist.name);
+        if (remote != null && remote.id.isNotEmpty) playlist = remote;
+      } catch (_) {
+        // Cache locally until the API is available.
+      }
+    }
     _playlists.add(playlist);
     await _persist();
     notifyListeners();
@@ -139,6 +172,11 @@ class PlaylistStore extends ChangeNotifier {
       name: trimmed,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
+    if (_accountId != null && _accountId!.isNotEmpty) {
+      try {
+        await PlaylistApi.instance.rename(id, trimmed);
+      } catch (_) {}
+    }
     await _persist();
     notifyListeners();
   }
@@ -148,6 +186,11 @@ class PlaylistStore extends ChangeNotifier {
     if (idx < 0) return;
     if (_playlists[idx].isLiked) return;
     _playlists.removeAt(idx);
+    if (_accountId != null && _accountId!.isNotEmpty) {
+      try {
+        await PlaylistApi.instance.delete(id);
+      } catch (_) {}
+    }
     await _persist();
     notifyListeners();
   }
@@ -161,6 +204,11 @@ class PlaylistStore extends ChangeNotifier {
       bookIds: [...current.bookIds, bookId],
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
+    if (_accountId != null && _accountId!.isNotEmpty) {
+      try {
+        await PlaylistApi.instance.addBook(playlistId, bookId);
+      } catch (_) {}
+    }
     await _persist();
     notifyListeners();
     return true;
@@ -172,9 +220,17 @@ class PlaylistStore extends ChangeNotifier {
     final current = _playlists[idx];
     if (!current.contains(bookId)) return false;
     _playlists[idx] = current.copyWith(
-      bookIds: [for (final id in current.bookIds) if (id != bookId) id],
+      bookIds: [
+        for (final id in current.bookIds)
+          if (id != bookId) id,
+      ],
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
+    if (_accountId != null && _accountId!.isNotEmpty) {
+      try {
+        await PlaylistApi.instance.removeBook(playlistId, bookId);
+      } catch (_) {}
+    }
     await _persist();
     notifyListeners();
     return true;
@@ -206,7 +262,10 @@ class PlaylistStore extends ChangeNotifier {
       notifyListeners();
     } else if (!liked && has) {
       _playlists[idx] = current.copyWith(
-        bookIds: [for (final id in current.bookIds) if (id != bookId) id],
+        bookIds: [
+          for (final id in current.bookIds)
+            if (id != bookId) id,
+        ],
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       );
       await _persist();

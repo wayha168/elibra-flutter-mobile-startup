@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:elibra_app/core/auth/token_store.dart';
 import 'package:elibra_app/core/library/library_store.dart';
+import 'package:elibra_app/core/library/playlist_store.dart';
 import 'package:elibra_app/core/network/api_client.dart';
 import 'package:elibra_app/core/network/api_constants.dart';
 import 'package:elibra_app/core/network/api_exception.dart';
@@ -374,6 +375,7 @@ class AuthApi extends ChangeNotifier {
 
     await _tokens.save(token);
     await _persistUser(user);
+    await PlaylistStore.instance.load(accountId: user.id, force: true);
     await LibraryStore.instance.setSubscribed(user.userSubscribe);
     // Wait so purchased books are ready when Home/Library first paint.
     try {
@@ -428,6 +430,7 @@ class AuthApi extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_userKey);
       await _tokens.clear();
+      await PlaylistStore.instance.load(accountId: null, force: true);
       await LibraryStore.instance.clearSessionData();
       notifyListeners();
     }
